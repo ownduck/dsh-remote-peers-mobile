@@ -60,6 +60,7 @@ public class ShellActivity extends Activity {
         FrameLayout body = new FrameLayout(this);
         body.setBackgroundColor(Color.WHITE);
         web = new WebView(this);
+        WebView.setWebContentsDebuggingEnabled(true);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -135,7 +136,7 @@ public class ShellActivity extends Activity {
         bar.addView(nodeName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         TextView home = new TextView(this);
-        home.setText("网络");
+        home.setText("切换网络 ›");
         home.setTextSize(13);
         home.setTextColor(0xFF2F6BFF);
         home.setPadding(dp(10), dp(10), dp(18), dp(10));
