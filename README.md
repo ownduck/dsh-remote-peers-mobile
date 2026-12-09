@@ -46,6 +46,12 @@ pwsh -File build.ps1
 
 前置：Android SDK 36 的 build-tools 与 platforms/android-36、Android Studio 的 jbr、Git 自带 `zip.exe`、MINA sshd 的 4 个 jar，以及本地 EasyTier 的 aarch64 产物（`libeasytier_ffi.so` / `libeasytier_android_jni.so`）。路径写在 `build.ps1` 顶部。
 
+清掉构建产物（`android\out` 与 `android\lib\arm64-v8a\*.so`），源码、jar 与调试签名保留：
+
+```bat
+build-clean.bat
+```
+
 ## 口径
 
 | 东西 | 值 |
