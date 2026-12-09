@@ -74,7 +74,7 @@ public class NetworkActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Color.WHITE);
-        page.setPadding(dp(20), dp(24), dp(20), dp(12));
+        Bars.pad(page, dp(20), dp(16), dp(20), dp(12));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -109,7 +109,20 @@ public class NetworkActivity extends Activity {
         list = new ListView(this);
         list.setDivider(null);
         list.setAdapter(new Adapter());
-        page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        final RefreshPane pane = new RefreshPane(this, list);
+        pane.setOnPull(new Runnable() {
+            @Override
+            public void run() {
+                NodeService.refresh();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        render();
+                    }
+                });
+            }
+        });
+        page.addView(pane, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         return page;
     }
 

@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Color.WHITE);
         int pad = dp(20);
-        page.setPadding(pad, dp(28), pad, dp(12));
+        Bars.pad(page, pad, dp(16), pad, dp(12));
 
         TextView title = new TextView(this);
         title.setText("网络");

@@ -47,7 +47,11 @@ public final class PeerList {
             node.name = route.optString("hostname");
             node.vip = addressOf(route.optJSONObject("ipv4_addr"));
             Integer ms = latency.get(route.optLong("peer_id"));
-            node.latency = ms == null ? route.optInt("path_latency", 0) : ms;
+            // 直连用连接统计的往返；绕路时才用路由累计的路径延迟，口径跟 easytier-cli 一致。
+            int path = route.optInt("path_latency", 0);
+            node.latency = route.optInt("cost", 0) == 1
+                    ? (ms == null ? -1 : ms)
+                    : (path > 0 ? path : -1);
             if (node.vip.isEmpty() || node.name.isEmpty()) continue;
             if (node.vip.equals(myVip)) continue;
             nodes.add(node);
