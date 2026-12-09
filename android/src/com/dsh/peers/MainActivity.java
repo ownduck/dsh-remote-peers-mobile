@@ -194,11 +194,8 @@ public class MainActivity extends Activity {
     }
 
     void detail(JSONObject network) {
-        boolean live = NodeService.isCurrent(network.optString("id"));
         StringBuilder text = new StringBuilder();
         text.append("网络　").append(network.optString("net")).append('\n');
-        text.append("本机地址　").append(live && !NodeService.vip.isEmpty() ? NodeService.vip : "未入网").append('\n');
-        text.append("在线节点　").append(live ? (NodeService.nodes().size() + 1) + " 台" : "—").append('\n');
         text.append("中继　").append('\n');
         JSONArray relay = network.optJSONArray("relay");
         for (int i = 0; relay != null && i < relay.length(); i++) {
@@ -269,7 +266,7 @@ public class MainActivity extends Activity {
             TextView sub = new TextView(MainActivity.this);
             String id = network.optString("id");
             boolean live = NodeService.isCurrent(id);
-            sub.setText(live ? (NodeService.vip.isEmpty() ? "正在入网…" : "运行中 · 本机 " + NodeService.vip) : "未入网");
+            sub.setText(live ? (NodeService.vip.isEmpty() ? "正在入网…" : "运行中") : "未入网");
             sub.setTextSize(12);
             sub.setTextColor(0xFF8A8A8A);
             sub.setPadding(0, dp(3), 0, 0);
