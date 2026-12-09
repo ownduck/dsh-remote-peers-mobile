@@ -29,12 +29,16 @@ public class NetworkActivity extends Activity {
     private ListView list;
     private final List<PeerList.Node> shown = new ArrayList<PeerList.Node>();
     private final Handler ticker = new Handler(Looper.getMainLooper());
+    /** 刚进页面先密一点，节点上得快；稳定后放慢，页面不在前台就停。 */
+    private int ticks = 0;
 
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
+            NodeService.refresh();
             render();
-            ticker.postDelayed(this, 1500);
+            ticks += 1;
+            ticker.postDelayed(this, ticks < 10 ? 500 : 15000);
         }
     };
 
@@ -44,7 +48,20 @@ public class NetworkActivity extends Activity {
         networkId = getIntent().getStringExtra(EXTRA_NETWORK);
         setContentView(build());
         if (!NodeService.isCurrent(networkId)) enter();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ticks = 0;
+        ticker.removeCallbacks(poll);
         ticker.post(poll);
+    }
+
+    @Override
+    protected void onPause() {
+        ticker.removeCallbacks(poll);
+        super.onPause();
     }
 
     @Override
@@ -135,6 +152,7 @@ public class NetworkActivity extends Activity {
     boolean sameNames(List<PeerList.Node> fresh) {
         for (int i = 0; i < fresh.size(); i++) {
             if (!fresh.get(i).vip.equals(shown.get(i).vip)) return false;
+            if (fresh.get(i).latency != shown.get(i).latency) return false;
         }
         return true;
     }

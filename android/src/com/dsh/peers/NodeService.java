@@ -39,12 +39,23 @@ public class NodeService extends Service {
         return snapshot;
     }
 
+    /** 现读一次节点列表：只由看得见节点页的时候调用，页面不在前台就不必打扰内核。 */
+    public static synchronized void refresh() {
+        NodeCore c = kernel;
+        if (c == null) return;
+        String infos = c.infos();
+        if (infos == null || infos.isEmpty()) return;
+        c.refreshVip(infos);
+        snapshot = PeerList.parse(infos, vip);
+    }
+
     /** 这个网络是否已经在这个进程里跑着。 */
     public static boolean isCurrent(String id) {
         return running && id.equals(networkId);
     }
 
     private static final String CHANNEL = "node";
+    private static volatile NodeCore kernel;
     private NodeCore core;
     private PeerGateway gateway;
     private Thread worker;
@@ -130,6 +141,7 @@ public class NodeService extends Service {
                             log(text);
                         }
                     });
+                    kernel = core;
 
                     stage = "入网";
                     String toml = core.startNetwork(code, deviceHost(), forward);
@@ -195,13 +207,9 @@ public class NodeService extends Service {
                     gateway.start(gatewayPort);
                     sshLine = "ssh " + mine + ":" + sshPort + "（用户 dsh，口令同网关口令）\n网关 " + mine + ":" + gatewayPort;
 
-                    while (running) {
-                        String infos = core.infos();
-                        core.refreshVip(infos);
-                        snapshot = PeerList.parse(infos, vip);
-                        stage = targetPort == 0 ? "运行中" : "已接到 " + targetName;
-                        Thread.sleep(2000);
-                    }
+                    refresh();
+                    stage = targetPort == 0 ? "运行中" : "已接到 " + targetName;
+                    while (running) Thread.sleep(2000);
                 } catch (Throwable t) {
                     error = String.valueOf(t.getMessage());
                     stage = "失败";
@@ -221,6 +229,7 @@ public class NodeService extends Service {
         }
         NodeCore c = core;
         core = null;
+        kernel = null;
         PeerGateway g = gateway;
         gateway = null;
         if (g != null) g.stop();

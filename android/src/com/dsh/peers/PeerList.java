@@ -39,18 +39,40 @@ public final class PeerList {
         if (instance == null) return nodes;
         JSONArray routes = instance.optJSONArray("routes");
         if (routes == null) return nodes;
+        java.util.Map<Long, Integer> latency = latencyOf(instance.optJSONArray("peers"));
         for (int i = 0; i < routes.length(); i++) {
             JSONObject route = routes.optJSONObject(i);
             if (route == null) continue;
             Node node = new Node();
             node.name = route.optString("hostname");
             node.vip = addressOf(route.optJSONObject("ipv4_addr"));
-            node.latency = route.optInt("path_latency", -1);
+            Integer ms = latency.get(route.optLong("peer_id"));
+            node.latency = ms == null ? route.optInt("path_latency", 0) : ms;
             if (node.vip.isEmpty() || node.name.isEmpty()) continue;
             if (node.vip.equals(myVip)) continue;
             nodes.add(node);
         }
         return nodes;
+    }
+
+    /** 直连延迟取自对端连接统计（微秒），取多条连接里最快的一条。 */
+    static java.util.Map<Long, Integer> latencyOf(JSONArray peers) {
+        java.util.Map<Long, Integer> out = new java.util.HashMap<Long, Integer>();
+        for (int i = 0; peers != null && i < peers.length(); i++) {
+            JSONObject peer = peers.optJSONObject(i);
+            if (peer == null) continue;
+            JSONArray conns = peer.optJSONArray("conns");
+            int best = 0;
+            for (int j = 0; conns != null && j < conns.length(); j++) {
+                JSONObject stats = conns.optJSONObject(j) == null ? null : conns.optJSONObject(j).optJSONObject("stats");
+                long us = stats == null ? 0 : stats.optLong("latency_us", 0);
+                if (us <= 0) continue;
+                int ms = (int) Math.max(1, Math.round(us / 1000.0));
+                best = best == 0 ? ms : Math.min(best, ms);
+            }
+            if (best > 0) out.put(peer.optLong("peer_id"), best);
+        }
+        return out;
     }
 
     /** 内核报的是 `{"map":{实例名:状态}}`，取第一个实例；返回 null 表示还没起来。 */
