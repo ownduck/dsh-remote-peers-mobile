@@ -5,7 +5,11 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -26,6 +30,7 @@ public class MainActivity extends Activity {
     private NetworkStore store;
     private ListView list;
     private TextView empty;
+    private AlertDialog storageAsked;
     private JSONArray networks = new JSONArray();
 
     @Override
@@ -40,6 +45,31 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         reload();
+        askStorage();
+    }
+
+    /** 桌面能不能看到手机里的文件，取决于这个"管理所有文件"权限。 */
+    void askStorage() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        if (Environment.isExternalStorageManager()) return;
+        if (storageAsked != null && storageAsked.isShowing()) return;
+        storageAsked = new AlertDialog.Builder(this)
+                .setTitle("存储权限申请")
+                .setMessage("允许之后，别的设备才能看到这台手机里的文件。")
+                .setNegativeButton("拒绝", null)
+                .setPositiveButton("去授权", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        try {
+                            startActivity(intent);
+                        } catch (Exception e) {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        }
+                    }
+                })
+                .show();
     }
 
     View build() {
