@@ -53,20 +53,27 @@ public final class PeerList {
         return nodes;
     }
 
-    /** 内核只报一个实例，取第一个；返回 null 表示还没起来。 */
+    /** 内核报的是 `{"map":{实例名:状态}}`，取第一个实例；返回 null 表示还没起来。 */
     static JSONObject firstInstance(String infosJson) {
         String text = infosJson == null ? "" : infosJson.trim();
         if (text.isEmpty()) return null;
         try {
+            JSONObject root;
             if (text.startsWith("[")) {
                 JSONArray array = new JSONArray(text);
-                for (int i = 0; i < array.length(); i++) {
-                    JSONObject item = array.optJSONObject(i);
-                    if (item != null) return item;
-                }
-                return null;
+                root = array.optJSONObject(0);
+            } else {
+                root = new JSONObject(text);
             }
-            return new JSONObject(text);
+            if (root == null) return null;
+            JSONObject map = root.optJSONObject("map");
+            if (map == null) return root;
+            java.util.Iterator<String> keys = map.keys();
+            while (keys.hasNext()) {
+                JSONObject item = map.optJSONObject(keys.next());
+                if (item != null) return item;
+            }
+            return null;
         } catch (Exception e) {
             return null;
         }

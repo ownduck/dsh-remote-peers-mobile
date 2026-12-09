@@ -10,6 +10,7 @@
 
     <application
         android:label="远程节点"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true"
         android:extractNativeLibs="true">
         <activity android:name="com.dsh.peers.MainActivity" android:exported="true">

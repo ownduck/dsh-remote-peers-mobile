@@ -87,9 +87,24 @@ public class ConnectionCode {
         for (String part : inner.split(",")) {
             String item = part.trim();
             if (item.startsWith("\"") && item.endsWith("\"") && item.length() >= 2) {
-                out.add(item.substring(1, item.length() - 1));
+                out.add(unescape(item.substring(1, item.length() - 1)));
             }
         }
         return out;
+    }
+
+    /** 码里可能出现 `\/`（org.json 的写法），还原成普通字符。 */
+    static String unescape(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length()) {
+                char next = text.charAt(++i);
+                sb.append(next == 'n' ? '\n' : next == 't' ? '\t' : next);
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 }

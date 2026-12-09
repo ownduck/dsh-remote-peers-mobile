@@ -18,8 +18,6 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
-import java.net.Socket;
-
 /** 壳：把所选节点的网页装进 WebView。 */
 public class ShellActivity extends Activity {
 
@@ -80,14 +78,13 @@ public class ShellActivity extends Activity {
             return;
         }
         final String token = ConnectionCode.gatewayToken(network.optString("secret"));
+        final String ready = "已接到 " + label;
         new Thread(new Runnable() {
             @Override
             public void run() {
-                // 转发端口要等内核重启后才通，先守住再加载。
-                for (int i = 0; i < 60 && !gone; i++) {
-                    try {
-                        Socket probe = new Socket("127.0.0.1", NodeCore.FORWARD_PORT);
-                        probe.close();
+                // 点节点会让内核带转发重启，等它走到「已接到」再加载，避免抢在转发起来之前。
+                for (int i = 0; i < 120 && !gone; i++) {
+                    if (NodeService.isCurrent(networkId) && NodeService.stage.equals(ready)) {
                         final String url = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/?token=" + token;
                         ui.post(new Runnable() {
                             @Override
@@ -96,9 +93,8 @@ public class ShellActivity extends Activity {
                             }
                         });
                         return;
-                    } catch (Exception e) {
-                        try { Thread.sleep(400); } catch (InterruptedException stop) { return; }
                     }
+                    try { Thread.sleep(300); } catch (InterruptedException stop) { return; }
                 }
                 ui.post(new Runnable() {
                     @Override

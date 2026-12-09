@@ -132,12 +132,15 @@ public class NodeService extends Service {
                     });
 
                     stage = "入网";
-                    core.startNetwork(code, deviceHost(), forward);
+                    String toml = core.startNetwork(code, deviceHost(), forward);
+                    log("配置 " + toml.replace('\n', '|'));
 
                     String mine = "";
-                    for (int i = 0; i < 20 && running; i++) {
+                    for (int i = 0; i < 60 && running; i++) {
                         Thread.sleep(500);
-                        mine = core.refreshVip(core.infos());
+                        String infos = core.infos();
+                        if (i % 4 == 0) log("等待虚拟地址 " + i + " " + (infos == null ? "null" : infos.substring(0, Math.min(160, infos.length()))));
+                        mine = core.refreshVip(infos);
                         if (!mine.isEmpty()) break;
                     }
                     if (mine.isEmpty()) throw new Exception("等不到 DHCP 分配的虚拟地址");
@@ -224,6 +227,7 @@ public class NodeService extends Service {
         if (c != null) {
             try { c.stopSsh(); } catch (Exception ignored) { }
         }
+        NodeCore.stopKernel();
         snapshot = Collections.emptyList();
         vip = "";
         sshLine = "";

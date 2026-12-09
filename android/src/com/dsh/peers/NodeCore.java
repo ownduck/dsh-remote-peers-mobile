@@ -16,6 +16,7 @@ public class NodeCore {
     private final Log log;
     private String instanceName = "dsh-mobile";
     private SshRunner ssh;
+    private static volatile boolean libsLoaded;
     public volatile int sshPort;
     public volatile String vip = "";
 
@@ -28,10 +29,18 @@ public class NodeCore {
     public static void loadLibs(String ffiPath, String jniPath) {
         System.load(ffiPath);
         System.load(jniPath);
+        libsLoaded = true;
+    }
+
+    /** 内核实例是进程级单例：换目标或重入网前必须先把它放掉，否则会报 instance already exists。 */
+    public static void stopKernel() {
+        if (!libsLoaded) return;
+        EasyTierJNI.retainNetworkInstance(new String[0]);
     }
 
     /** `forwardDst` 为空表示只入网不转发；否则把本地 22222 打到对端 `地址:端口`。 */
     public String startNetwork(ConnectionCode code, String deviceName, String forwardDst) throws Exception {
+        stopKernel();
         String toml = buildToml(code, instanceName, deviceName + "@mobile", forwardDst);
         int parsed = EasyTierJNI.parseConfig(toml);
         if (parsed != 0) throw new Exception("parseConfig=" + parsed + " err=" + EasyTierJNI.getLastError());
@@ -47,20 +56,7 @@ public class NodeCore {
 
     /** 从内核状态里读自己的虚拟地址，DHCP 分配的那个为准。 */
     public String refreshVip(String infosJson) {
-        String found = "";
-        int at = infosJson == null ? -1 : infosJson.indexOf("\"virtual_ipv4\":{\"address\":{\"addr\":");
-        if (at >= 0) {
-            String rest = infosJson.substring(at + "\"virtual_ipv4\":{\"address\":{\"addr\":".length());
-            StringBuilder digits = new StringBuilder();
-            for (int i = 0; i < rest.length(); i++) {
-                char c = rest.charAt(i);
-                if (Character.isDigit(c)) digits.append(c); else break;
-            }
-            if (digits.length() > 0) {
-                long addr = Long.parseLong(digits.toString());
-                found = ((addr >> 24) & 0xFF) + "." + ((addr >> 16) & 0xFF) + "." + ((addr >> 8) & 0xFF) + "." + (addr & 0xFF);
-            }
-        }
+        String found = PeerList.myVip(infosJson);
         if (!found.isEmpty()) vip = found;
         return vip;
     }
