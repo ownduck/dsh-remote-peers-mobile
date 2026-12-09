@@ -41,7 +41,7 @@ public class ShellActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean gone = false;
     private int loading = 0;
-    private boolean refused = false;
+    private boolean failed = false;
     private PopupWindow openPopup;
 
     @Override
@@ -81,8 +81,7 @@ public class ShellActivity extends Activity {
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse error) {
-                // 老版本节点没有页面通道，整页只会回一句 401，别把这句话直接摊给用户。
-                if (request.isForMainFrame() && error.getStatusCode() == 401) showRefused();
+                if (request.isForMainFrame() && error.getStatusCode() >= 400) showFailed(error.getStatusCode());
             }
         });
         body.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -239,7 +238,7 @@ public class ShellActivity extends Activity {
         final String networkId = this.networkId;
         final String label = this.label;
         final int round = ++loading;
-        refused = false;
+        failed = false;
         JSONObject network = NodeService.find(new NetworkStore(this).list(), networkId);
         if (network == null) {
             veil.setText("这个网络已经不在了");
@@ -279,14 +278,14 @@ public class ShellActivity extends Activity {
     }
 
     void hideVeil() {
-        if (refused) return;
+        if (failed) return;
         if (veil.getVisibility() == View.VISIBLE) veil.setVisibility(View.GONE);
     }
 
-    /** 对端拒绝页面访问时替掉那句裸的 401。 */
-    void showRefused() {
-        refused = true;
-        veil.setText("这个节点还没开放网页访问\n在节点上更新到最新版后再进");
+    /** 整页打不开时只报一句连不上和状态码。 */
+    void showFailed(int status) {
+        failed = true;
+        veil.setText("连不上这个节点（" + status + "）");
         veil.setVisibility(View.VISIBLE);
     }
 
