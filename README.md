@@ -33,10 +33,15 @@ android/
 
 ## 构建
 
+```bat
+build.bat
+```
+
+根目录 `build.bat` 是最短入口：优先用 `pwsh`，没有就退回 Windows PowerShell，转调 `android\build.ps1`，产物在 `android\out\remote-peers-mobile.apk`。也可以直接跑 PowerShell：
+
 ```powershell
 cd android
 pwsh -File build.ps1
-# 产出 out\remote-peers-mobile.apk
 ```
 
 前置：Android SDK 36 的 build-tools 与 platforms/android-36、Android Studio 的 jbr、Git 自带 `zip.exe`、MINA sshd 的 4 个 jar，以及本地 EasyTier 的 aarch64 产物（`libeasytier_ffi.so` / `libeasytier_android_jni.so`）。路径写在 `build.ps1` 顶部。
