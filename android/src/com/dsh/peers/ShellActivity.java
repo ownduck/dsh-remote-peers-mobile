@@ -12,6 +12,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -39,6 +41,7 @@ public class ShellActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean gone = false;
     private int loading = 0;
+    private boolean refused = false;
     private PopupWindow openPopup;
 
     @Override
@@ -60,7 +63,6 @@ public class ShellActivity extends Activity {
         FrameLayout body = new FrameLayout(this);
         body.setBackgroundColor(Color.WHITE);
         web = new WebView(this);
-        WebView.setWebContentsDebuggingEnabled(true);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -75,6 +77,12 @@ public class ShellActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 hideVeil();
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse error) {
+                // 老版本节点没有页面通道，整页只会回一句 401，别把这句话直接摊给用户。
+                if (request.isForMainFrame() && error.getStatusCode() == 401) showRefused();
             }
         });
         body.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -231,6 +239,7 @@ public class ShellActivity extends Activity {
         final String networkId = this.networkId;
         final String label = this.label;
         final int round = ++loading;
+        refused = false;
         JSONObject network = NodeService.find(new NetworkStore(this).list(), networkId);
         if (network == null) {
             veil.setText("这个网络已经不在了");
@@ -270,7 +279,15 @@ public class ShellActivity extends Activity {
     }
 
     void hideVeil() {
+        if (refused) return;
         if (veil.getVisibility() == View.VISIBLE) veil.setVisibility(View.GONE);
+    }
+
+    /** 对端拒绝页面访问时替掉那句裸的 401。 */
+    void showRefused() {
+        refused = true;
+        veil.setText("这个节点还没开放网页访问\n在节点上更新到最新版后再进");
+        veil.setVisibility(View.VISIBLE);
     }
 
     @Override
