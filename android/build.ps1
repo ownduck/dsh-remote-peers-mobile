@@ -1,6 +1,6 @@
 # 构建远程节点 APK：EasyTier 内核 + 进程内 sshd + 网页壳
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$libs = "F:\data\dev\other\mina-test\libs"
+$libs = "$root\libs"
 $et   = "F:\data\dev\other\EasyTier\target\aarch64-linux-android\release"
 $sdk  = "D:\Android\Sdk"
 $bt   = "$sdk\build-tools\36.0.0"
