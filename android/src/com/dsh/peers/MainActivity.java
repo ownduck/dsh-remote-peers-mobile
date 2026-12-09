@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
 
     void askNetwork(final JSONObject network) {
         String label = network.optString("label");
-        String[] actions = new String[]{"改名字", "看详情", "删除"};
+        String[] actions = new String[]{"备注", "看详情", "删除"};
         new AlertDialog.Builder(this)
                 .setTitle(label)
                 .setItems(actions, new android.content.DialogInterface.OnClickListener() {
@@ -178,8 +178,9 @@ public class MainActivity extends Activity {
     void rename(final JSONObject network) {
         EditText input = new EditText(this);
         input.setText(network.optString("label"));
+        input.setHint("留空就用网名");
         new AlertDialog.Builder(this)
-                .setTitle("网络名字")
+                .setTitle("备注")
                 .setView(input)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
