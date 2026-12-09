@@ -1,0 +1,3 @@
+android/out/
+android/debug.jks
+android/lib/arm64-v8a/*.so
