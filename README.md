@@ -51,6 +51,16 @@ $env:JAVA_HOME="D:\java\jdk-17.0.7"; $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
 
 扫码依赖：CameraX 1.6.2（预览/方向/连续对焦）、ML Kit `barcode-scanning` 17.3.0（模型打包进 APK，不依赖 Google Play 服务）。
 
+### Release 签名
+
+`assembleRelease` 出正式签名包（无 debuggable），产物 `app\build\outputs\apk\release\app-release.apk`：
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+签名材料在本机、不入库：`android\release.jks`（长期密钥）与 `android\keystore.properties`（口令/别名，已 gitignore）。换机器时需自备这两个文件，否则 release 回退为未签名。注意：自签名只去掉 debug 调试标记，侧载仍会被系统视为「未知来源」，要零提示需上架商店或企业分发。
+
 ### 旧手写构建（fallback）
 
 `android\build.ps1` 是不依赖 Gradle 的 aapt2/d8 手写构建，仅作兜底，产物在 `android\out\remote-peers-mobile.apk`：

@@ -21,6 +21,18 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // release 凭据读未跟踪的 android/keystore.properties，私钥与口令不入库。
+        release {
+            def ksProps = new Properties()
+            def ksFile = rootProject.file('android/keystore.properties')
+            if (ksFile.exists()) {
+                ksProps.load(new FileInputStream(ksFile))
+                storeFile rootProject.file('android/release.jks')
+                storePassword ksProps['storePassword']
+                keyAlias ksProps['keyAlias']
+                keyPassword ksProps['keyPassword']
+            }
+        }
     }
 
     buildTypes {
@@ -28,7 +40,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled false
         }
     }
