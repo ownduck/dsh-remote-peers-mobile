@@ -3,7 +3,6 @@ package com.dsh.peers;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -15,8 +14,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -75,46 +74,59 @@ public class MainActivity extends Activity {
     View build() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Color.WHITE);
-        int pad = dp(20);
-        Bars.pad(page, pad, dp(16), pad, dp(12));
+        page.setBackgroundColor(Ui.BG);
+        Bars.pad(page, dp(20), dp(16), dp(20), dp(12));
 
-        TextView title = new TextView(this);
-        title.setText("网络");
-        title.setTextSize(26);
-        title.setTextColor(0xFF111111);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.HORIZONTAL);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        logoLp.rightMargin = dp(12);
+        logo.setLayoutParams(logoLp);
+        brand.addView(logo);
+        TextView app = new TextView(this);
+        app.setText(getString(R.string.app_name));
+        app.setTextSize(20);
+        app.setTypeface(Typeface.DEFAULT_BOLD);
+        app.setTextColor(Ui.TEXT);
+        brand.addView(app);
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brandLp.bottomMargin = dp(28);
+        brand.setLayoutParams(brandLp);
+        page.addView(brand);
+
+        TextView title = Ui.h1(this, "网络");
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(16);
+        title.setLayoutParams(titleLp);
         page.addView(title);
-
-        TextView hint = new TextView(this);
-        hint.setText("填一次连接码，之后从这里进");
-        hint.setTextSize(13);
-        hint.setTextColor(0xFF888888);
-        hint.setPadding(0, dp(4), 0, dp(16));
-        page.addView(hint);
 
         list = new ListView(this);
         list.setDivider(null);
+        list.setDividerHeight(0);
+        list.setPadding(0, dp(4), 0, 0);
         list.setAdapter(new Adapter());
         page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        empty = new TextView(this);
-        empty.setText("还没有网络，先加一个连接码");
-        empty.setTextSize(14);
-        empty.setTextColor(0xFF999999);
+        empty = Ui.body(this, "还没有网络", Ui.FAINT);
         empty.setGravity(Gravity.CENTER);
         empty.setVisibility(View.GONE);
         page.addView(empty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        Button add = new Button(this);
-        add.setText("添加连接码");
-        add.setAllCaps(false);
-        add.setOnClickListener(new View.OnClickListener() {
+        TextView add = Ui.primaryButton(this, "加入网络", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                askCode();
+                askJoin();
             }
         });
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLp.topMargin = dp(16);
+        add.setLayoutParams(addLp);
         page.addView(add);
         return page;
     }
@@ -125,22 +137,96 @@ public class MainActivity extends Activity {
         ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
     }
 
-    void askCode() {
-        EditText input = new EditText(this);
-        input.setHint("DSHG1-…");
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        input.setMinLines(3);
-        input.setGravity(Gravity.TOP);
-        int pad = dp(16);
+    /** 加入方式选择：手动输入/粘贴连接码，或扫对方给出的二维码。 */
+    void askJoin() {
         LinearLayout box = new LinearLayout(this);
-        box.setPadding(pad, dp(8), pad, 0);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        View optInput = joinOption("输入连接码", "粘贴或手动键入对方发来的整段连接码", "⌶",
+                new Runnable() { @Override public void run() { askCode(); } });
+        View optScan = joinOption("扫描二维码", "用摄像头识别对方网络页上的二维码", "▣",
+                new Runnable() { @Override public void run() { askScan(); } });
+        box.addView(optInput);
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scanLp.topMargin = dp(12);
+        box.addView(optScan, scanLp);
+
+        new AlertDialog.Builder(this)
+                .setTitle("加入网络")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 加入方式卡片：左侧图标块 + 标题 + 说明，整卡可点。 */
+    View joinOption(String title, String sub, String glyph, final Runnable action) {
+        LinearLayout card = Ui.card(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextSize(20);
+        icon.setTextColor(Ui.ACCENT);
+        icon.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable iconBg = new android.graphics.drawable.GradientDrawable();
+        iconBg.setColor(Ui.PANEL_2);
+        iconBg.setCornerRadius(dp(9));
+        icon.setBackground(iconBg);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        iconLp.rightMargin = dp(14);
+        icon.setLayoutParams(iconLp);
+        card.addView(icon);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.body(this, title, Ui.TEXT);
+        t.setTextSize(16);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView s = Ui.body(this, sub, Ui.SUB);
+        s.setTextSize(12.5f);
+        col.addView(t);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = dp(2);
+        s.setLayoutParams(sLp);
+        col.addView(s);
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { action.run(); }
+        });
+        return card;
+    }
+
+    /** 扫描二维码：跳转相机取景页，识别到连接码后回来落盘。 */
+    void askScan() {
+        startActivity(new Intent(this, ScanActivity.class));
+    }
+
+    void askCode() {
+        final android.widget.EditText input = Ui.inputField(this, "粘贴或键入完整连接码", 3);
+        TextView hint = Ui.body(this, "连接码由对方从其网络页整段复制，直接粘贴，也可以手动键入，无需拆分。", Ui.SUB);
+        hint.setTextSize(12);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(10), dp(16), 0);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.bottomMargin = dp(10);
+        hint.setLayoutParams(hintLp);
+        box.addView(hint);
         box.addView(input);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("粘贴连接码")
+                .setTitle("输入连接码")
                 .setView(box)
                 .setNegativeButton("取消", null)
-                .setPositiveButton("保存", null)
+                .setPositiveButton("加入", null)
                 .create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
@@ -148,7 +234,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 ConnectionCode code = ConnectionCode.parse(input.getText().toString());
                 if (code == null) {
-                    input.setError("这个码不完整，重新粘一次");
+                    input.setError("这个码不完整，整段重新输入");
                     return;
                 }
                 store.add(code);
@@ -254,24 +340,38 @@ public class MainActivity extends Activity {
         @Override
         public View getView(int position, View recycle, ViewGroup parent) {
             final JSONObject network = networks.optJSONObject(position);
-            LinearLayout row = new LinearLayout(MainActivity.this);
+            LinearLayout row = Ui.card(MainActivity.this);
             row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(0, dp(14), 0, dp(14));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(14);
+            row.setLayoutParams(rowLp);
 
-            TextView name = new TextView(MainActivity.this);
-            name.setText(network.optString("label"));
+            LinearLayout top = new LinearLayout(MainActivity.this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView name = Ui.body(MainActivity.this, network.optString("label"), Ui.TEXT);
             name.setTextSize(16);
-            name.setTextColor(0xFF111111);
-            row.addView(name);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-            TextView sub = new TextView(MainActivity.this);
-            String id = network.optString("id");
+            final String id = network.optString("id");
             boolean live = NodeService.isCurrent(id);
-            sub.setText(live ? (NodeService.vip.isEmpty() ? "正在入网…" : "运行中") : "未入网");
-            sub.setTextSize(12);
-            sub.setTextColor(0xFF8A8A8A);
-            sub.setPadding(0, dp(3), 0, 0);
-            row.addView(sub);
+            String state = live ? (NodeService.vip.isEmpty() ? "入网中" : "运行中") : "未入网";
+            int stateColor = live ? Ui.OK : Ui.FAINT;
+            LinearLayout status = new LinearLayout(MainActivity.this);
+            status.setOrientation(LinearLayout.HORIZONTAL);
+            status.setGravity(Gravity.CENTER_VERTICAL);
+            status.addView(Ui.dot(MainActivity.this, live ? Ui.OK : Ui.FAINT));
+            status.addView(Ui.mono(MainActivity.this, state, stateColor, 12));
+            top.addView(status);
+            row.addView(top);
+
+            JSONArray relay = network.optJSONArray("relay");
+            int relays = relay == null ? 0 : relay.length();
+            row.addView(Ui.keyRow(MainActivity.this, "NET", network.optString("net"), Ui.TEXT));
+            row.addView(Ui.keyRow(MainActivity.this, "RELAY", relays + " 条", Ui.TEXT));
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override

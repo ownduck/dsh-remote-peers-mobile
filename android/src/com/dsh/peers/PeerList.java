@@ -113,6 +113,14 @@ public final class PeerList {
         return addressOf(mine.optJSONObject("virtual_ipv4"));
     }
 
+    /** 本机在网里的名字，如 v2507a@mobile。 */
+    public static String myName(String infosJson) {
+        JSONObject instance = firstInstance(infosJson);
+        if (instance == null) return "";
+        JSONObject mine = instance.optJSONObject("my_node_info");
+        return mine == null ? "" : mine.optString("hostname");
+    }
+
     /** Ipv4Inet 里地址是 `{"address":{"addr":16909057},"netmask":24}` 这种整数。 */
     static String addressOf(JSONObject inet) {
         if (inet == null) return "";

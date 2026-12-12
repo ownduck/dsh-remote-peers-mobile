@@ -29,6 +29,7 @@ public class NodeService extends Service {
     public static volatile String error = "";
     public static volatile String networkId = "";
     public static volatile String vip = "";
+    public static volatile String localName = "";
     public static volatile String targetName = "";
     public static volatile String targetVip = "";
     public static volatile int targetPort = 0;
@@ -46,6 +47,7 @@ public class NodeService extends Service {
         String infos = c.infos();
         if (infos == null || infos.isEmpty()) return;
         c.refreshVip(infos);
+        localName = PeerList.myName(infos);
         snapshot = PeerList.parse(infos, vip);
     }
 

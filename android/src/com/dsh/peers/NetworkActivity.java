@@ -2,8 +2,8 @@ package com.dsh.peers;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,6 +26,9 @@ public class NetworkActivity extends Activity {
 
     private String networkId = "";
     private TextView status;
+    private TextView nameText;
+    private TextView addrText;
+    private View statusDot;
     private ListView list;
     private final List<PeerList.Node> shown = new ArrayList<PeerList.Node>();
     private final Handler ticker = new Handler(Looper.getMainLooper());
@@ -73,7 +76,7 @@ public class NetworkActivity extends Activity {
     View build() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Color.WHITE);
+        page.setBackgroundColor(Ui.BG);
         Bars.pad(page, dp(20), dp(16), dp(20), dp(12));
 
         LinearLayout bar = new LinearLayout(this);
@@ -81,9 +84,9 @@ public class NetworkActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = new TextView(this);
         back.setText("‹");
-        back.setTextSize(26);
-        back.setTextColor(0xFF555555);
-        back.setPadding(0, 0, dp(12), 0);
+        back.setTextSize(28);
+        back.setTextColor(Ui.ACCENT);
+        back.setPadding(0, 0, dp(14), 0);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -91,23 +94,44 @@ public class NetworkActivity extends Activity {
             }
         });
         bar.addView(back);
-
-        TextView title = new TextView(this);
-        title.setText(getIntent().getStringExtra(EXTRA_LABEL));
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(0xFF111111);
-        bar.addView(title);
+        bar.addView(Ui.h1(this, getIntent().getStringExtra(EXTRA_LABEL)));
         page.addView(bar);
 
-        status = new TextView(this);
-        status.setTextSize(12);
-        status.setTextColor(0xFF8A8A8A);
-        status.setPadding(0, dp(4), 0, dp(12));
-        page.addView(status);
+        status = Ui.mono(this, "", Ui.SUB, 12);
+        LinearLayout nameRow = Ui.keyRow(this, "NAME", "—", Ui.TEXT);
+        nameText = (TextView) nameRow.getChildAt(1);
+        LinearLayout addrRow = Ui.keyRow(this, "ADDR", "—", Ui.TEXT);
+        addrText = (TextView) addrRow.getChildAt(1);
+        LinearLayout statusCard = Ui.infoCard(this);
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setPadding(dp(14), dp(9), dp(14), dp(9));
+        nameRow.setPadding(0, dp(2), 0, dp(2));
+        addrRow.setPadding(0, dp(2), 0, dp(2));
+        statusDot = Ui.dot(this, Ui.FAINT);
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srLp.bottomMargin = dp(2);
+        statusRow.setLayoutParams(srLp);
+        statusRow.addView(statusDot);
+        statusRow.addView(status);
+        statusCard.addView(statusRow);
+        statusCard.addView(nameRow);
+        statusCard.addView(addrRow);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.topMargin = dp(18);
+        scLp.bottomMargin = dp(10);
+        statusCard.setLayoutParams(scLp);
+        page.addView(statusCard);
 
         list = new ListView(this);
-        list.setDivider(null);
+        list.setDivider(new ColorDrawable(0x00000000));
+        list.setDividerHeight(dp(10));
+        list.setPadding(0, dp(4), 0, dp(10));
+        list.setClipToPadding(false);
         list.setAdapter(new Adapter());
         final RefreshPane pane = new RefreshPane(this, list);
         pane.setOnPull(new Runnable() {
@@ -148,11 +172,18 @@ public class NetworkActivity extends Activity {
     }
 
     void render() {
-        if (!NodeService.isCurrent(networkId)) {
+        boolean current = NodeService.isCurrent(networkId);
+        boolean failed = !NodeService.error.isEmpty();
+        Ui.tintDot(statusDot, failed ? Ui.BAD : current ? Ui.OK : Ui.FAINT);
+        if (!current) {
             status.setText(NodeService.error.isEmpty() ? "正在入网…" : NodeService.error);
+            status.setTextColor(failed ? Ui.BAD : Ui.SUB);
         } else {
-            status.setText(NodeService.stage + (NodeService.vip.isEmpty() ? "" : " · 本机 " + NodeService.vip));
+            status.setText(NodeService.stage);
+            status.setTextColor(Ui.SUB);
         }
+        addrText.setText(NodeService.vip.isEmpty() ? "—" : NodeService.vip);
+        nameText.setText(localLabel(NodeService.localName));
         List<PeerList.Node> fresh = NodeService.nodes();
         if (fresh.size() != shown.size() || !sameNames(fresh)) {
             shown.clear();
@@ -174,6 +205,16 @@ public class NetworkActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    /** 本机名 v2507a@mobile 显示为 v2507a（手机）。 */
+    static String localLabel(String full) {
+        if (full == null || full.isEmpty()) return "—";
+        int at = full.lastIndexOf('@');
+        if (at < 0) return full;
+        String kind = full.substring(at + 1);
+        String label = "desktop".equals(kind) ? "电脑" : "mobile".equals(kind) ? "手机" : kind;
+        return full.substring(0, at) + "（" + label + "）";
+    }
+
     class Adapter extends BaseAdapter {
         @Override
         public int getCount() {
@@ -193,32 +234,36 @@ public class NetworkActivity extends Activity {
         @Override
         public View getView(int position, View recycle, ViewGroup parent) {
             final PeerList.Node node = shown.get(position);
-            LinearLayout row = new LinearLayout(NetworkActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(14), 0, dp(14));
+            LinearLayout row = Ui.card(NetworkActivity.this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            row.setLayoutParams(rowLp);
 
-            LinearLayout text = new LinearLayout(NetworkActivity.this);
-            text.setOrientation(LinearLayout.VERTICAL);
-            TextView name = new TextView(NetworkActivity.this);
-            name.setText(node.shortName());
+            LinearLayout top = new LinearLayout(NetworkActivity.this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView name = Ui.body(NetworkActivity.this, node.shortName(), Ui.TEXT);
             name.setTextSize(16);
-            name.setTextColor(0xFF111111);
-            text.addView(name);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-            TextView sub = new TextView(NetworkActivity.this);
-            sub.setText(node.label() + " · " + node.vip + (node.latency >= 0 ? " · " + node.latency + "ms" : ""));
-            sub.setTextSize(12);
-            sub.setTextColor(0xFF8A8A8A);
-            sub.setPadding(0, dp(3), 0, 0);
-            text.addView(sub);
-            row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            String kind = node.kind();
+            int chipColor = "desktop".equals(kind) ? Ui.ACCENT : Ui.OK;
+            top.addView(Ui.chip(NetworkActivity.this, node.label(), chipColor));
+            TextView go = Ui.body(NetworkActivity.this, "进入", Ui.ACCENT);
+            go.setTextSize(14);
+            go.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            goLp.leftMargin = dp(10);
+            go.setLayoutParams(goLp);
+            top.addView(go);
+            row.addView(top);
 
-            TextView go = new TextView(NetworkActivity.this);
-            go.setText("进入 ›");
-            go.setTextSize(13);
-            go.setTextColor(0xFF2F6BFF);
-            row.addView(go);
+            row.addView(Ui.keyRow(NetworkActivity.this, "ADDRESS", node.vip, Ui.TEXT));
+            row.addView(Ui.keyRow(NetworkActivity.this, "RTT",
+                    node.latency >= 0 ? node.latency + " ms" : "—", Ui.TEXT));
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override

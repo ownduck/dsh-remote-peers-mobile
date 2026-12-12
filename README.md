@@ -7,7 +7,7 @@
 
 ## 用法
 
-1. 首页「添加连接码」粘 `DSHG1-…`，存成一个网络（同一个码重复加会覆盖，不叠两份）。
+1. 首页「加入网络」二选一：粘贴/键入整段 `DSHG1-…` 连接码，或用摄像头扫对方网络页上的二维码（同一个码重复加会覆盖，不叠两份）。
 2. 点网络进节点列表：节点从内核状态里实时读，去中心化，不预连。
 3. 点某个节点：手机内核为它建一条本地转发 `127.0.0.1:22222 → 对端VIP:2000x`，用网络密钥派生的口令换页面 cookie，直接打开节点页。
 
@@ -20,7 +20,8 @@ android/
   lib/arm64-v8a/*.so         EasyTier 内核（由 build.ps1 从本地 EasyTier 产物复制）
   src/com/easytier/jni/EasyTierJNI.java
   src/com/dsh/peers/
-    MainActivity.java        网络列表（加码 / 改名 / 详情 / 删除）
+    MainActivity.java        网络列表（加入：输入连接码 / 扫码、改名 / 详情 / 删除）
+    ScanActivity.java        扫码页：CameraX 预览对焦 + ML Kit 端侧解码
     NetworkActivity.java     一个网络的节点列表
     ShellActivity.java       WebView 打开节点页
     NodeService.java         前台服务：入网 + sshd + 网关口，按选定节点配转发
@@ -33,20 +34,33 @@ android/
 
 ## 构建
 
+主用 Gradle / AGP（源码仍在 `android/`，由 `app/build.gradle` 的 sourceSets 指回，无需移动文件）。
+
+前置：JDK 17（AGP 不兼容本机更高版本 JDK）、Android SDK 36（build-tools 36.0.0、platforms/android-36）。`local.properties` 写 `sdk.dir`。
+
 ```bat
-build.bat
+gradlew.bat assembleDebug
 ```
 
-根目录 `build.bat` 是最短入口：优先用 `pwsh`，没有就退回 Windows PowerShell，转调 `android\build.ps1`，产物在 `android\out\remote-peers-mobile.apk`。也可以直接跑 PowerShell：
+产物：`app\build\outputs\apk\debug\app-debug.apk`。本机构建需把 `JAVA_HOME` 指向 JDK 17：
+
+```powershell
+$env:JAVA_HOME="D:\java\jdk-17.0.7"; $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
+.\gradlew.bat assembleDebug
+```
+
+扫码依赖：CameraX 1.6.2（预览/方向/连续对焦）、ML Kit `barcode-scanning` 17.3.0（模型打包进 APK，不依赖 Google Play 服务）。
+
+### 旧手写构建（fallback）
+
+`android\build.ps1` 是不依赖 Gradle 的 aapt2/d8 手写构建，仅作兜底，产物在 `android\out\remote-peers-mobile.apk`：
 
 ```powershell
 cd android
 pwsh -File build.ps1
 ```
 
-前置：Android SDK 36 的 build-tools 与 platforms/android-36、Android Studio 的 jbr、Git 自带 `zip.exe`、本地 EasyTier 的 aarch64 产物（`libeasytier_ffi.so` / `libeasytier_android_jni.so`）。MINA sshd 的 4 个 jar 已随工程放在 `android\libs`。外部路径写在 `build.ps1` 顶部。
-
-清掉构建产物（`android\out` 与 `android\lib\arm64-v8a\*.so`），源码、jar 与调试签名保留：
+清掉手写构建产物（`android\out` 与 `android\lib\arm64-v8a\*.so`），源码、jar 与调试签名保留：
 
 ```bat
 build-clean.bat

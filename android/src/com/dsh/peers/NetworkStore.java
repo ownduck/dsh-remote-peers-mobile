@@ -27,7 +27,22 @@ public final class NetworkStore {
         try {
             JSONObject root = new JSONObject(read());
             JSONArray items = root.optJSONArray("networks");
-            return items == null ? new JSONArray() : items;
+            if (items == null) return new JSONArray();
+            // 最新添加的排在最上面；旧记录没有时间戳时按原顺序兜底。
+            java.util.List<JSONObject> rows = new java.util.ArrayList<JSONObject>();
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null) rows.add(item);
+            }
+            java.util.Collections.sort(rows, new java.util.Comparator<JSONObject>() {
+                @Override
+                public int compare(JSONObject a, JSONObject b) {
+                    return Long.compare(b.optLong("createdAt", 0), a.optLong("createdAt", 0));
+                }
+            });
+            JSONArray out = new JSONArray();
+            for (JSONObject row : rows) out.put(row);
+            return out;
         } catch (Exception e) {
             return new JSONArray();
         }
@@ -49,6 +64,7 @@ public final class NetworkStore {
             found = new JSONObject();
             try {
                 found.put("id", UUID.randomUUID().toString());
+                found.put("createdAt", System.currentTimeMillis());
                 items.put(found);
             } catch (Exception e) {
                 throw new IllegalStateException("存不了连接码: " + e.getMessage());

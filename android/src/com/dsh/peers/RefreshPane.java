@@ -51,7 +51,7 @@ class RefreshPane extends FrameLayout {
         arrow = new TextView(ctx);
         arrow.setText("↓");
         arrow.setTextSize(14);
-        arrow.setTextColor(0xFF8A8A8A);
+        arrow.setTextColor(Ui.ACCENT);
         arrow.setPadding(0, 0, Math.round(6 * density), 0);
         arrow.setPivotX(arrow.getPaint().measureText("↓") / 2f);
         header.addView(arrow);
@@ -59,7 +59,7 @@ class RefreshPane extends FrameLayout {
         hint = new TextView(ctx);
         hint.setText("下拉刷新");
         hint.setTextSize(12);
-        hint.setTextColor(0xFF8A8A8A);
+        hint.setTextColor(Ui.SUB);
         header.addView(hint);
 
         addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, 0));

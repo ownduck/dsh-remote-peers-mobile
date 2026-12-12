@@ -52,13 +52,10 @@ public class ShellActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Color.WHITE);
+        page.setBackgroundColor(Ui.BG);
 
         page.addView(bar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        View line = new View(this);
-        line.setBackgroundColor(0xFFEEEEEE);
-        page.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         FrameLayout body = new FrameLayout(this);
         body.setBackgroundColor(Color.WHITE);
@@ -89,9 +86,9 @@ public class ShellActivity extends Activity {
 
         veil = new TextView(this);
         veil.setTextSize(14);
-        veil.setTextColor(0xFF666666);
+        veil.setTextColor(Ui.SUB);
         veil.setGravity(Gravity.CENTER);
-        veil.setBackgroundColor(Color.WHITE);
+        veil.setBackgroundColor(Ui.BG);
         body.addView(veil, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -112,12 +109,12 @@ public class ShellActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Color.WHITE);
+        bar.setBackgroundColor(Ui.PANEL);
 
         TextView back = new TextView(this);
         back.setText("‹");
         back.setTextSize(24);
-        back.setTextColor(0xFF2F6BFF);
+        back.setTextColor(Ui.ACCENT);
         back.setPadding(dp(16), dp(10), dp(10), dp(10));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -129,7 +126,7 @@ public class ShellActivity extends Activity {
 
         nodeName = new TextView(this);
         nodeName.setTextSize(15);
-        nodeName.setTextColor(0xFF111111);
+        nodeName.setTextColor(Ui.TEXT);
         nodeName.setGravity(Gravity.CENTER_VERTICAL);
         nodeName.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nodeName.setMaxLines(1);
@@ -145,7 +142,7 @@ public class ShellActivity extends Activity {
         TextView home = new TextView(this);
         home.setText("切换网络 ›");
         home.setTextSize(13);
-        home.setTextColor(0xFF2F6BFF);
+        home.setTextColor(Ui.ACCENT);
         home.setPadding(dp(10), dp(10), dp(18), dp(10));
         home.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -169,13 +166,13 @@ public class ShellActivity extends Activity {
         final List<PeerList.Node> nodes = NodeService.nodes();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(Color.WHITE);
+        box.setBackgroundColor(Ui.PANEL);
         box.setPadding(dp(6), dp(6), dp(6), dp(6));
 
         TextView head = new TextView(this);
         head.setText("切换到");
         head.setTextSize(11);
-        head.setTextColor(0xFF9A9A9A);
+        head.setTextColor(Ui.FAINT);
         head.setPadding(dp(12), dp(6), dp(12), dp(6));
         box.addView(head);
 
@@ -185,11 +182,11 @@ public class ShellActivity extends Activity {
             TextView row = new TextView(this);
             row.setText(node.name);
             row.setTextSize(15);
-            row.setTextColor(current ? 0xFF2F6BFF : 0xFF333333);
+            row.setTextColor(current ? Ui.ACCENT : Ui.TEXT);
             row.setMaxLines(1);
             row.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.setPadding(dp(12), dp(11), dp(12), dp(11));
-            row.setBackgroundColor(current ? 0xFFF1F3F7 : Color.WHITE);
+            row.setBackgroundColor(current ? Ui.PANEL_2 : Ui.PANEL);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -203,7 +200,7 @@ public class ShellActivity extends Activity {
             TextView empty = new TextView(this);
             empty.setText("这个网络里还没有别的节点");
             empty.setTextSize(13);
-            empty.setTextColor(0xFF9A9A9A);
+            empty.setTextColor(Ui.SUB);
             empty.setPadding(dp(12), dp(10), dp(12), dp(10));
             box.addView(empty);
         }
@@ -211,7 +208,7 @@ public class ShellActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         PopupWindow popup = new PopupWindow(scroll, dp(280), ViewGroup.LayoutParams.WRAP_CONTENT);
-        popup.setBackgroundDrawable(new ColorDrawable(Color.WHITE));
+        popup.setBackgroundDrawable(new ColorDrawable(Ui.PANEL));
         popup.setOutsideTouchable(true);
         popup.setElevation(dp(8));
         popup.showAsDropDown(anchor);
@@ -286,6 +283,7 @@ public class ShellActivity extends Activity {
     void showFailed(int status) {
         failed = true;
         veil.setText("连不上这个节点（" + status + "）");
+        veil.setTextColor(Ui.BAD);
         veil.setVisibility(View.VISIBLE);
     }
 
