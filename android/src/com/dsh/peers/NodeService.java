@@ -40,6 +40,12 @@ public class NodeService extends Service {
         return snapshot;
     }
 
+    /** 诊断用：内核原始网络状态 JSON，用于判断每条隧道是直连还是中继。 */
+    public static String rawInfos() {
+        NodeCore c = kernel;
+        return c == null ? "" : c.infos();
+    }
+
     /** 现读一次节点列表：只由看得见节点页的时候调用，页面不在前台就不必打扰内核。 */
     public static synchronized void refresh() {
         NodeCore c = kernel;
@@ -57,6 +63,17 @@ public class NodeService extends Service {
     }
 
     private static final String CHANNEL = "node";
+    /** 转发/状态进入终态时唤醒等待的 ShellActivity，替代固定 sleep 轮询。 */
+    public static final Object gate = new Object();
+    public static volatile int gateVersion = 0;
+
+    static void pulseGate() {
+        synchronized (gate) {
+            gateVersion++;
+            gate.notifyAll();
+        }
+    }
+
     private static volatile NodeCore kernel;
     private NodeCore core;
     private PeerGateway gateway;
@@ -88,8 +105,14 @@ public class NodeService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_START.equals(action)) {
-            stopNode();
-            startNode(intent);
+            String net = intent.getStringExtra(EXTRA_NETWORK);
+            if (kernel != null && isCurrent(net)) {
+                // 内核已在跑：只动态增删转发，不重启。
+                reattach(intent);
+            } else {
+                stopNode();
+                startNode(intent);
+            }
         }
         return START_STICKY;
     }
@@ -103,6 +126,50 @@ public class NodeService extends Service {
     void log(String text) {
         stage = text;
         android.util.Log.i("Peers", text);
+    }
+
+    /** 诊断：把错误同时落到外部文件，便于 adb pull 定位（部分 ROM 不向 logcat 输出应用日志）。 */
+    void recordError(String text) {
+        error = text;
+        try {
+            java.io.File dir = getExternalFilesDir(null);
+            if (dir != null) {
+                java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "error.log"), true);
+                w.write(System.currentTimeMillis() + "  " + text + "\n");
+                w.close();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 内核常驻时，按目标动态加/删转发，毫秒级完成，不重启实例。 */
+    void reattach(Intent intent) {
+        targetName = intent.getStringExtra(EXTRA_TARGET_NAME);
+        targetVip = intent.getStringExtra(EXTRA_TARGET_VIP);
+        targetPort = targetVip == null || targetVip.isEmpty() ? 0 : portOf(targetVip);
+        final NodeCore c = kernel;
+        if (c == null) return;
+        error = "";
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (targetPort == 0) {
+                        c.clearForward();
+                        stage = "运行中";
+                    } else {
+                        stage = "接通中";
+                        c.setForward(targetVip, targetPort);
+                        stage = "已接到 " + targetName;
+                    }
+                } catch (Exception e) {
+                    recordError(String.valueOf(e.getMessage()));
+                    stage = "失败";
+                } finally {
+                    pulseGate();
+                }
+            }
+        }, "peers-attach").start();
     }
 
     synchronized void startNode(Intent intent) {
@@ -124,7 +191,6 @@ public class NodeService extends Service {
             return;
         }
         final ConnectionCode code = new NetworkStore(this).codeOf(network);
-        final String forward = targetPort == 0 ? "" : targetVip + ":" + targetPort;
 
         worker = new Thread(new Runnable() {
             @Override
@@ -135,7 +201,7 @@ public class NodeService extends Service {
 
                     stage = "加载内核";
                     String libDir = getApplicationInfo().nativeLibraryDir;
-                    NodeCore.loadLibs(libDir + "/libeasytier_ffi.so", libDir + "/libeasytier_android_jni.so");
+                    NodeCore.loadLibs(libDir + "/libeasytier_android_jni.so");
 
                     core = new NodeCore(dir, new NodeCore.Log() {
                         @Override
@@ -146,14 +212,15 @@ public class NodeService extends Service {
                     kernel = core;
 
                     stage = "入网";
-                    String toml = core.startNetwork(code, deviceHost(), forward);
+                    // 首次只入网不转发，目标转发在拿到虚拟地址后用 PatchConfig 动态加。
+                    String toml = core.startNetwork(code, deviceHost(), "");
                     log("配置 " + toml.replace('\n', '|'));
 
                     String mine = "";
                     for (int i = 0; i < 60 && running; i++) {
-                        Thread.sleep(500);
+                        Thread.sleep(200);
                         String infos = core.infos();
-                        if (i % 4 == 0) log("等待虚拟地址 " + i + " " + (infos == null ? "null" : infos.substring(0, Math.min(160, infos.length()))));
+                        if (i % 5 == 0) log("等待虚拟地址 " + i + " " + (infos == null ? "null" : infos.substring(0, Math.min(160, infos.length()))));
                         mine = core.refreshVip(infos);
                         if (!mine.isEmpty()) break;
                     }
@@ -210,12 +277,18 @@ public class NodeService extends Service {
                     sshLine = "ssh " + mine + ":" + sshPort + "（用户 dsh，口令同网关口令）\n网关 " + mine + ":" + gatewayPort;
 
                     refresh();
+                    if (targetPort != 0) {
+                        stage = "接通中";
+                        core.setForward(targetVip, targetPort);
+                    }
                     stage = targetPort == 0 ? "运行中" : "已接到 " + targetName;
+                    pulseGate();
                     while (running) Thread.sleep(2000);
                 } catch (Throwable t) {
-                    error = String.valueOf(t.getMessage());
+                    recordError(String.valueOf(t.getMessage()));
                     stage = "失败";
                     running = false;
+                    pulseGate();
                 }
             }
         }, "peers-node");

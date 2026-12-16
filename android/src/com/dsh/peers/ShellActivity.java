@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -43,6 +44,42 @@ public class ShellActivity extends Activity {
     private int loading = 0;
     private boolean failed = false;
     private PopupWindow openPopup;
+    /** 性能打点：以每次 load() 起点为 0，记录各阶段相对毫秒。 */
+    private long perfT0;
+
+    void perf(String label) {
+        long t = SystemClock.elapsedRealtime() - perfT0;
+        android.util.Log.i("PeersPerf", label + "  t=" + t + "ms");
+        // 部分国产 ROM 不向 logcat 输出非 debuggable 应用的日志，额外落一份到 App 私有外部目录，adb 可直接 pull。
+        try {
+            java.io.File dir = getExternalFilesDir(null);
+            if (dir != null) {
+                java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "perf.log"), true);
+                w.write(System.currentTimeMillis() + "  " + label + "  t=" + t + "ms\n");
+                w.close();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 采集脚本：读 navigation + resource timing，序列化成 JSON 回传给 ResourceProbe 落盘。 */
+    static final String PROBE_JS = "(function(){var p=function(e){return{name:e.name,type:e.initiatorType,start:Math.round(e.startTime),dur:Math.round(e.duration),transfer:e.transferSize||0,encoded:e.encodedBodySize||0,decoded:e.decodedBodySize||0}};var nav=performance.getEntriesByType('navigation').map(p);var res=performance.getEntriesByType('resource').map(p);window.__probe.report(JSON.stringify({url:location.href,count:res.length,nav:nav,resources:res}));})();";
+
+    /** 接收页面回传的资源清单，写到 App 私有外部目录供 adb pull。 */
+    final class ResourceProbe {
+        @android.webkit.JavascriptInterface
+        public void report(String json) {
+            try {
+                java.io.File dir = getExternalFilesDir(null);
+                if (dir != null) {
+                    java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "resources.json"));
+                    w.write(json);
+                    w.close();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,12 +104,31 @@ public class ShellActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
+        // 静态 JS/CSS 走浏览器缓存，二次进入不再重复拉取。
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        web.addJavascriptInterface(new ResourceProbe(), "__probe");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                perf("WebView 开始建连/请求");
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                perf("首屏 onPageFinished");
+                try {
+                    java.io.File dir = getExternalFilesDir(null);
+                    if (dir != null) {
+                        java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "infos.json"));
+                        w.write(NodeService.rawInfos());
+                        w.close();
+                    }
+                } catch (Exception ignored) {
+                }
+                view.evaluateJavascript(PROBE_JS, null);
                 hideVeil();
             }
 
@@ -232,6 +288,8 @@ public class ShellActivity extends Activity {
     }
 
     void load() {
+        perfT0 = SystemClock.elapsedRealtime();
+        perf("load 起点");
         final String networkId = this.networkId;
         final String label = this.label;
         final int round = ++loading;
@@ -247,19 +305,31 @@ public class ShellActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                // 点节点会让内核带转发重启，等它走到「已接到」再加载，避免抢在转发起来之前。
+                // 内核常驻，点节点只动态加转发；等 gate 唤醒且走到「已接到」再加载，避免抢在转发起来之前。
+                int seen = NodeService.gateVersion;
                 for (int i = 0; i < 120 && !gone && round == loading; i++) {
                     if (NodeService.isCurrent(networkId) && NodeService.stage.equals(ready)) {
+                        perf("转发就绪");
                         final String url = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/?token=" + token;
                         ui.post(new Runnable() {
                             @Override
                             public void run() {
-                                if (round == loading) web.loadUrl(url);
+                                if (round == loading) {
+                                    perf("发起 loadUrl");
+                                    web.loadUrl(url);
+                                }
                             }
                         });
                         return;
                     }
-                    try { Thread.sleep(300); } catch (InterruptedException stop) { return; }
+                    try {
+                        synchronized (NodeService.gate) {
+                            if (NodeService.gateVersion == seen) NodeService.gate.wait(100);
+                            seen = NodeService.gateVersion;
+                        }
+                    } catch (InterruptedException stop) {
+                        return;
+                    }
                 }
                 if (round != loading) return;
                 ui.post(new Runnable() {

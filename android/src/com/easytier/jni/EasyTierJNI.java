@@ -8,4 +8,6 @@ public class EasyTierJNI {
     public static native int retainNetworkInstance(String[] instNames);
     public static native String collectNetworkInfos(int level);
     public static native String getLastError();
+    /** 进程内通用管理 RPC：serviceName/methodName 定位方法，payloadJson 传 protobuf JSON，返回 JSON。 */
+    public static native String callJsonRpc(String serviceName, String methodName, String domainName, String payloadJson);
 }

@@ -25,9 +25,8 @@ public class NodeCore {
         this.log = log;
     }
 
-    /** 加载两个 so：jni 库的 DT_NEEDED 指着 ffi，两者都得在 nativeLibraryDir 里。 */
-    public static void loadLibs(String ffiPath, String jniPath) {
-        System.load(ffiPath);
+    /** 新版 jni so 已把 ffi 静态进来，只加载它一个；放在 nativeLibraryDir 里。 */
+    public static void loadLibs(String jniPath) {
         System.load(jniPath);
         libsLoaded = true;
     }
@@ -52,6 +51,54 @@ public class NodeCore {
 
     public String infos() {
         return EasyTierJNI.collectNetworkInfos(4);
+    }
+
+    /**
+     * 运行期把本地 FORWARD_PORT 转发到对端 dstIp:dstPort，内核不重启。
+     * 先 CLEAR 再 ADD：本 App 只有这一条转发，CLEAR 不依赖旧目标即可清掉旧规则；
+     * 不能用只带 bindAddr 的 REMOVE——服务端匹配要求 dst_addr 也相等，漏删会让新旧两条规则抢同一端口。
+     */
+    public void setForward(String dstIp, int dstPort) throws Exception {
+        String bindAddr = socketAddr("127.0.0.1", FORWARD_PORT);
+        String dstAddr = socketAddr(dstIp, dstPort);
+        String addCfg = "{\"bindAddr\":" + bindAddr + ",\"dstAddr\":" + dstAddr + ",\"socketType\":\"TCP\"}";
+        String patch = "{\"portForwards\":[{\"action\":\"CLEAR\"},{\"action\":\"ADD\",\"cfg\":"
+                + addCfg + "}]}";
+        callPatch(patch);
+    }
+
+    /** 运行期清空转发，回到只入网不转发。 */
+    public void clearForward() throws Exception {
+        String patch = "{\"portForwards\":[{\"action\":\"CLEAR\"}]}";
+        callPatch(patch);
+    }
+
+    private void callPatch(String patch) throws Exception {
+        String request = "{\"instance\":{\"instanceSelector\":{\"name\":" + q(instanceName)
+                + "}},\"patch\":" + patch + "}";
+        String response = EasyTierJNI.callJsonRpc(
+                "api.config.ConfigRpcService", "patch_config", null, request);
+        if (response == null) {
+            throw new Exception("callJsonRpc 失败: " + EasyTierJNI.getLastError());
+        }
+    }
+
+    /** 构造 common.SocketAddr 的 protobuf JSON：{"ipv4":{"addr":n},"port":p}。 */
+    static String socketAddr(String ip, int port) throws Exception {
+        return "{\"ipv4\":{\"addr\":" + ipv4Num(ip) + "},\"port\":" + port + "}";
+    }
+
+    /** 点分 IPv4 转 protobuf 里的 uint32（无符号，用 long 承载）。 */
+    static long ipv4Num(String ip) throws Exception {
+        String[] parts = String.valueOf(ip).trim().split("\\.");
+        if (parts.length != 4) throw new Exception("IP 不合法: " + ip);
+        long num = 0;
+        for (String part : parts) {
+            int v = Integer.parseInt(part.trim());
+            if (v < 0 || v > 255) throw new Exception("IP 段越界: " + ip);
+            num = (num << 8) | v;
+        }
+        return num & 0xFFFFFFFFL;
     }
 
     /** 从内核状态里读自己的虚拟地址，DHCP 分配的那个为准。 */
@@ -127,6 +174,8 @@ public class NodeCore {
         }
         sb.append("[flags]\n");
         sb.append("no_tun = true\n");
+        // UDP 直连隧道开 FEC 前向纠错，抗公网 UDP 丢包（对端也需 2.7.1 且开启才生效）。
+        sb.append("enable_udp_fec = true\n");
         return sb.toString();
     }
 }
