@@ -40,12 +40,6 @@ public class NodeService extends Service {
         return snapshot;
     }
 
-    /** 诊断用：内核原始网络状态 JSON，用于判断每条隧道是直连还是中继。 */
-    public static String rawInfos() {
-        NodeCore c = kernel;
-        return c == null ? "" : c.infos();
-    }
-
     /** 现读一次节点列表：只由看得见节点页的时候调用，页面不在前台就不必打扰内核。 */
     public static synchronized void refresh() {
         NodeCore c = kernel;
@@ -128,18 +122,9 @@ public class NodeService extends Service {
         android.util.Log.i("Peers", text);
     }
 
-    /** 诊断：把错误同时落到外部文件，便于 adb pull 定位（部分 ROM 不向 logcat 输出应用日志）。 */
+    /** 记录当前错误，供界面状态展示。 */
     void recordError(String text) {
         error = text;
-        try {
-            java.io.File dir = getExternalFilesDir(null);
-            if (dir != null) {
-                java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "error.log"), true);
-                w.write(System.currentTimeMillis() + "  " + text + "\n");
-                w.close();
-            }
-        } catch (Exception ignored) {
-        }
     }
 
     /** 内核常驻时，按目标动态加/删转发，毫秒级完成，不重启实例。 */

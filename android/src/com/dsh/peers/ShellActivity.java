@@ -6,7 +6,6 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -47,23 +46,6 @@ public class ShellActivity extends Activity {
     private int loading = 0;
     private boolean failed = false;
     private PopupWindow openPopup;
-    /** 性能打点：以每次 load() 起点为 0，记录各阶段相对毫秒。 */
-    private long perfT0;
-
-    void perf(String label) {
-        long t = SystemClock.elapsedRealtime() - perfT0;
-        android.util.Log.i("PeersPerf", label + "  t=" + t + "ms");
-        // 部分国产 ROM 不向 logcat 输出非 debuggable 应用的日志，额外落一份到 App 私有外部目录，adb 可直接 pull。
-        try {
-            java.io.File dir = getExternalFilesDir(null);
-            if (dir != null) {
-                java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "perf.log"), true);
-                w.write(System.currentTimeMillis() + "  " + label + "  t=" + t + "ms\n");
-                w.close();
-            }
-        } catch (Exception ignored) {
-        }
-    }
 
     /** 兜底注入：锁死 html/body/#root 高度与溢出，全局关闭过度滚动回弹（内部消息区自身的滚动不受影响）。 */
     static final String FIX_CSS_JS = "(function(){var css='html,body,#root{height:100vh!important;max-height:100vh!important;overflow:hidden!important}body>*,#root>*{max-height:100vh!important}*{overscroll-behavior:none!important}';var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);})();";
@@ -101,23 +83,8 @@ public class ShellActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                perf("WebView 开始建连/请求");
-            }
-
-            @Override
             public void onPageFinished(WebView view, String url) {
-                perf("首屏 onPageFinished");
                 view.evaluateJavascript(FIX_CSS_JS, null);
-                try {
-                    java.io.File dir = getExternalFilesDir(null);
-                    if (dir != null) {
-                        java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "infos.json"));
-                        w.write(NodeService.rawInfos());
-                        w.close();
-                    }
-                } catch (Exception ignored) {
-                }
                 hideVeil();
             }
 
@@ -327,8 +294,6 @@ public class ShellActivity extends Activity {
     }
 
     void load() {
-        perfT0 = SystemClock.elapsedRealtime();
-        perf("load 起点");
         final String networkId = this.networkId;
         final String label = this.label;
         final int round = ++loading;
@@ -348,13 +313,11 @@ public class ShellActivity extends Activity {
                 int seen = NodeService.gateVersion;
                 for (int i = 0; i < 120 && !gone && round == loading; i++) {
                     if (NodeService.isCurrent(networkId) && NodeService.stage.equals(ready)) {
-                        perf("转发就绪");
                         final String url = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/?token=" + token;
                         ui.post(new Runnable() {
                             @Override
                             public void run() {
                                 if (round == loading) {
-                                    perf("发起 loadUrl");
                                     web.loadUrl(url);
                                 }
                             }
