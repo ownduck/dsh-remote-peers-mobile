@@ -204,11 +204,7 @@ public class ScanActivity extends Activity implements LifecycleOwner {
         }
         Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
         if (v != null) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
-            } else {
-                v.vibrate(60);
-            }
+            v.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
         }
         Toast.makeText(this, "已加入网络 " + code.net, Toast.LENGTH_SHORT).show();
         finish();

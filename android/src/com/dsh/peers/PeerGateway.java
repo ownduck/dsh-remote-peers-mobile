@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 对端网关的 HTTP 面：桌面插件连节点前先问 `/remote-peers/ssh/status`，
  * 需要整机路径时再要 `/remote-peers/ssh/elevate` 的临时凭据。
- * 只认 `x-dsh-lan-token`（或 `Authorization: Bearer`）= 网络密钥派生的口令。
+ * 只认 `x-dsh-lan-token` = 网络密钥派生的口令。
  */
 public class PeerGateway {
 
@@ -144,7 +144,6 @@ public class PeerGateway {
             String name = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
             String value = line.substring(colon + 1).trim();
             if (name.equals("x-dsh-lan-token")) tokenHeader = value;
-            else if (name.equals("authorization") && value.toLowerCase(Locale.ROOT).startsWith("bearer ")) tokenHeader = value.substring(7).trim();
             else if (name.equals("content-length")) {
                 try { contentLength = Integer.parseInt(value); } catch (NumberFormatException ignored) { }
             }
@@ -183,10 +182,8 @@ public class PeerGateway {
         if (path.equals("/remote-peers/ssh/status") && method.equals("GET")) {
             boolean running = status.running();
             int sshPort = status.sshPort();
-            reply(client, 200, JSON, "{\"type\":\"remote-peers/ssh-status\",\"enabled\":true,\"running\":" + running
-                    + ",\"port\":" + sshPort + ",\"error\":\"\",\"access\":\"workspace\",\"root\":\"\",\"platform\":\"android\","
-                    + "\"channels\":[{\"id\":\"ssh\",\"label\":\"SSH\",\"state\":\"" + (running ? "on" : "failed") + "\"},"
-                    + "{\"id\":\"sftp\",\"label\":\"SFTP\",\"state\":\"" + (running ? "on" : "failed") + "\"}]}");
+            reply(client, 200, JSON, "{\"type\":\"remote-peers/ssh-status\",\"running\":" + running
+                    + ",\"port\":" + sshPort + ",\"access\":\"workspace\",\"platform\":\"android\"}");
             return;
         }
         if (path.equals("/remote-peers/ssh/elevate") && method.equals("POST")) {
