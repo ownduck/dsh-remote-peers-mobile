@@ -74,13 +74,25 @@ public final class Ui {
     /** 白钢面板卡片。 */
     public static LinearLayout card(Context ctx) {
         LinearLayout v = new LinearLayout(ctx);
+        v.setBackground(cardBackground(ctx));
+        v.setPadding(dp(ctx, 14), dp(ctx, 13), dp(ctx, 14), dp(ctx, 13));
+        return v;
+    }
+
+    /** 白钢面板卡片（帧容器）：内容占满，子 View 可按角向叠加定位。 */
+    public static android.widget.FrameLayout cardFrame(Context ctx) {
+        android.widget.FrameLayout v = new android.widget.FrameLayout(ctx);
+        v.setBackground(cardBackground(ctx));
+        v.setPadding(dp(ctx, 14), dp(ctx, 13), dp(ctx, 14), dp(ctx, 13));
+        return v;
+    }
+
+    static GradientDrawable cardBackground(Context ctx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(PANEL);
         g.setStroke(dp(ctx, 1), EDGE);
         g.setCornerRadius(dp(ctx, 10));
-        v.setBackground(g);
-        v.setPadding(dp(ctx, 14), dp(ctx, 13), dp(ctx, 14), dp(ctx, 13));
-        return v;
+        return g;
     }
 
     /** 状态条卡片：浅灰平涂、无边框，与白钢节点卡区分开。 */
@@ -94,13 +106,12 @@ public final class Ui {
         return v;
     }
 
-    /** 8dp 状态圆点。 */
+    /** 8dp 状态圆点（跟随所在行垂直居中，不另加顶部偏移）。 */
     public static View dot(Context ctx, int color) {
         View d = new View(ctx);
         d.setBackground(dotDrawable(color));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 8), dp(ctx, 8));
         lp.rightMargin = dp(ctx, 6);
-        lp.topMargin = dp(ctx, 4);
         d.setLayoutParams(lp);
         return d;
     }
@@ -167,6 +178,20 @@ public final class Ui {
         e.setBackground(g);
         e.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
         return e;
+    }
+
+    /** 卡片右下角「更多」图标按钮：固定见方、不被拉伸，符号靠右下角对齐最后一行。 */
+    public static TextView moreButton(Context ctx, View.OnClickListener listener) {
+        TextView t = new TextView(ctx);
+        t.setText("⋮");
+        t.setTextSize(20);
+        t.setTextColor(FAINT);
+        t.setGravity(Gravity.BOTTOM | Gravity.RIGHT);
+        t.setWidth(dp(ctx, 44));
+        t.setHeight(dp(ctx, 44));
+        t.setPadding(0, 0, dp(ctx, 4), dp(ctx, 3));
+        t.setOnClickListener(listener);
+        return t;
     }
 
     /** 键值行：左字段名，右等宽值。 */

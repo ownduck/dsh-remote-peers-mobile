@@ -28,12 +28,12 @@ public final class NetworkStore {
             JSONObject root = new JSONObject(read());
             JSONArray items = root.optJSONArray("networks");
             if (items == null) return new JSONArray();
-            // 最新添加的排在最上面；旧记录没有时间戳时按原顺序兜底。
             java.util.List<JSONObject> rows = new java.util.ArrayList<JSONObject>();
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item != null) rows.add(item);
             }
+            // 最新添加的排在最上面；旧记录没有时间戳时按原顺序兜底。
             java.util.Collections.sort(rows, new java.util.Comparator<JSONObject>() {
                 @Override
                 public int compare(JSONObject a, JSONObject b) {
@@ -65,7 +65,7 @@ public final class NetworkStore {
             try {
                 found.put("id", UUID.randomUUID().toString());
                 found.put("createdAt", System.currentTimeMillis());
-                items.put(found);
+                items.put(0, found);
             } catch (Exception e) {
                 throw new IllegalStateException("存不了连接码: " + e.getMessage());
             }

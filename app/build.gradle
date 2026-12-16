@@ -10,8 +10,8 @@ android {
         applicationId 'com.dsh.peers'
         minSdk 29
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
     }
 
     signingConfigs {
@@ -82,6 +82,8 @@ dependencies {
     implementation 'com.google.mlkit:barcode-scanning:17.3.0'
     // ScanActivity 自带 LifecycleRegistry，供 CameraX bindToLifecycle 使用
     implementation 'androidx.lifecycle:lifecycle-runtime:2.8.7'
+    // 首页网络列表：RecyclerView 条目
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
     // CameraX 返回 ListenableFuture 所需，本工程非 appcompat 体系未传递带入
     implementation 'com.google.guava:guava:33.4.8-jre'
 }

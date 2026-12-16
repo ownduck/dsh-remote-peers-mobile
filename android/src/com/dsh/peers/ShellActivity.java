@@ -36,7 +36,10 @@ public class ShellActivity extends Activity {
 
     private WebView web;
     private TextView veil;
+    private LinearLayout titleBox;
     private TextView nodeName;
+    private TextView titleChip;
+    private PeerStore peers;
     private String networkId = "";
     private String label = "";
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -62,30 +65,15 @@ public class ShellActivity extends Activity {
         }
     }
 
-    /** 采集脚本：读 navigation + resource timing，序列化成 JSON 回传给 ResourceProbe 落盘。 */
-    static final String PROBE_JS = "(function(){var p=function(e){return{name:e.name,type:e.initiatorType,start:Math.round(e.startTime),dur:Math.round(e.duration),transfer:e.transferSize||0,encoded:e.encodedBodySize||0,decoded:e.decodedBodySize||0}};var nav=performance.getEntriesByType('navigation').map(p);var res=performance.getEntriesByType('resource').map(p);window.__probe.report(JSON.stringify({url:location.href,count:res.length,nav:nav,resources:res}));})();";
-
-    /** 接收页面回传的资源清单，写到 App 私有外部目录供 adb pull。 */
-    final class ResourceProbe {
-        @android.webkit.JavascriptInterface
-        public void report(String json) {
-            try {
-                java.io.File dir = getExternalFilesDir(null);
-                if (dir != null) {
-                    java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "resources.json"));
-                    w.write(json);
-                    w.close();
-                }
-            } catch (Exception ignored) {
-            }
-        }
-    }
+    /** 兜底注入：锁死 html/body/#root 高度与溢出，全局关闭过度滚动回弹（内部消息区自身的滚动不受影响）。 */
+    static final String FIX_CSS_JS = "(function(){var css='html,body,#root{height:100vh!important;max-height:100vh!important;overflow:hidden!important}body>*,#root>*{max-height:100vh!important}*{overscroll-behavior:none!important}';var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);})();";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         networkId = getIntent().getStringExtra(EXTRA_NETWORK);
         label = getIntent().getStringExtra(EXTRA_NAME);
+        peers = new PeerStore(this);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -97,6 +85,9 @@ public class ShellActivity extends Activity {
         FrameLayout body = new FrameLayout(this);
         body.setBackgroundColor(Color.WHITE);
         web = new WebView(this);
+        // 网页自身一屏铺满、内部消息区自己滚：关掉 WebView 过度滚动回弹与常驻竖条，避免整页被轻微拖动。
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -108,7 +99,6 @@ public class ShellActivity extends Activity {
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        web.addJavascriptInterface(new ResourceProbe(), "__probe");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -119,6 +109,7 @@ public class ShellActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 perf("首屏 onPageFinished");
+                view.evaluateJavascript(FIX_CSS_JS, null);
                 try {
                     java.io.File dir = getExternalFilesDir(null);
                     if (dir != null) {
@@ -128,7 +119,6 @@ public class ShellActivity extends Activity {
                     }
                 } catch (Exception ignored) {
                 }
-                view.evaluateJavascript(PROBE_JS, null);
                 hideVeil();
             }
 
@@ -157,7 +147,34 @@ public class ShellActivity extends Activity {
     }
 
     void showName() {
-        nodeName.setText(label + " ▾");
+        PeerList.Node node = findNode(label);
+        nodeName.setText(displayText(node) + " ▾");
+        titleBox.removeView(titleChip);
+        if (node != null) {
+            titleChip = Ui.chip(this, node.label(), chipColor(node));
+            titleBox.addView(titleChip);
+        }
+    }
+
+    /** 按 hostname 全名在内核节点表里找当前节点。 */
+    PeerList.Node findNode(String name) {
+        List<PeerList.Node> nodes = NodeService.nodes();
+        for (PeerList.Node n : nodes) {
+            if (n.name.equals(name)) return n;
+        }
+        return null;
+    }
+
+    /** 备注优先；无备注用短名。有备注时括号附上短主机名。 */
+    String displayText(PeerList.Node node) {
+        if (node == null) return label;
+        String note = peers.noteOf(PeerStore.key(node));
+        if (note.isEmpty()) return node.shortName();
+        return note + "（" + node.shortName() + "）";
+    }
+
+    int chipColor(PeerList.Node node) {
+        return "desktop".equals(node.kind()) ? Ui.ACCENT : Ui.OK;
     }
 
     /** 顶部操作栏：回节点列表、切节点、回网络列表。 */
@@ -180,6 +197,16 @@ public class ShellActivity extends Activity {
         });
         bar.addView(back);
 
+        titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.HORIZONTAL);
+        titleBox.setGravity(Gravity.CENTER_VERTICAL);
+        titleBox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchMenu(v);
+            }
+        });
+
         nodeName = new TextView(this);
         nodeName.setTextSize(15);
         nodeName.setTextColor(Ui.TEXT);
@@ -187,13 +214,9 @@ public class ShellActivity extends Activity {
         nodeName.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nodeName.setMaxLines(1);
         nodeName.setPadding(dp(4), dp(10), dp(4), dp(10));
-        nodeName.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                switchMenu(v);
-            }
-        });
-        bar.addView(nodeName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        titleBox.addView(nodeName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        bar.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         TextView home = new TextView(this);
         home.setText("切换网络 ›");
@@ -235,14 +258,22 @@ public class ShellActivity extends Activity {
         for (int i = 0; i < nodes.size(); i++) {
             final PeerList.Node node = nodes.get(i);
             final boolean current = node.name.equals(label);
-            TextView row = new TextView(this);
-            row.setText(node.name);
-            row.setTextSize(15);
-            row.setTextColor(current ? Ui.ACCENT : Ui.TEXT);
-            row.setMaxLines(1);
-            row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(11), dp(12), dp(11));
             row.setBackgroundColor(current ? Ui.PANEL_2 : Ui.PANEL);
+
+            TextView t = new TextView(this);
+            t.setText(displayText(node));
+            t.setTextSize(15);
+            t.setTextColor(current ? Ui.ACCENT : Ui.TEXT);
+            t.setMaxLines(1);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(Ui.chip(ShellActivity.this, node.label(), chipColor(node)));
+
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -261,7 +292,16 @@ public class ShellActivity extends Activity {
             box.addView(empty);
         }
 
-        ScrollView scroll = new ScrollView(this);
+        /* 清单超高时按屏幕高度钳制，超出在弹窗内滚动，避免底部被屏幕/系统栏挡住。 */
+        int maxPopupHeight = getResources().getDisplayMetrics().heightPixels - dp(120);
+        ScrollView scroll = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                super.onMeasure(widthMeasureSpec,
+                        android.view.View.MeasureSpec.makeMeasureSpec(maxPopupHeight, android.view.View.MeasureSpec.AT_MOST));
+                setMeasuredDimension(getMeasuredWidth(), Math.min(getMeasuredHeight(), maxPopupHeight));
+            }
+        };
         scroll.addView(box);
         PopupWindow popup = new PopupWindow(scroll, dp(280), ViewGroup.LayoutParams.WRAP_CONTENT);
         popup.setBackgroundDrawable(new ColorDrawable(Ui.PANEL));
@@ -275,7 +315,7 @@ public class ShellActivity extends Activity {
         if (openPopup != null) openPopup.dismiss();
         openPopup = null;
         label = node.name;
-        nodeName.setText(label);
+        showName();
         veil.setText("正在打开 " + label + "…");
         veil.setVisibility(View.VISIBLE);
         android.content.Intent intent = new android.content.Intent(this, NodeService.class);

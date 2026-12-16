@@ -13,12 +13,14 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.TextView;
+
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -27,7 +29,8 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
 
     private NetworkStore store;
-    private ListView list;
+    private RecyclerView list;
+    private HomeAdapter adapter;
     private TextView empty;
     private AlertDialog storageAsked;
     private JSONArray networks = new JSONArray();
@@ -105,11 +108,11 @@ public class MainActivity extends Activity {
         title.setLayoutParams(titleLp);
         page.addView(title);
 
-        list = new ListView(this);
-        list.setDivider(null);
-        list.setDividerHeight(0);
+        list = new RecyclerView(this);
+        list.setLayoutManager(new LinearLayoutManager(this));
         list.setPadding(0, dp(4), 0, 0);
-        list.setAdapter(new Adapter());
+        adapter = new HomeAdapter();
+        list.setAdapter(adapter);
         page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         empty = Ui.body(this, "还没有网络", Ui.FAINT);
@@ -134,7 +137,7 @@ public class MainActivity extends Activity {
     void reload() {
         networks = store.list();
         empty.setVisibility(networks.length() == 0 ? View.VISIBLE : View.GONE);
-        ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
+        adapter.notifyDataSetChanged();
     }
 
     /** 加入方式选择：手动输入/粘贴连接码，或扫对方给出的二维码。 */
@@ -321,72 +324,86 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    class Adapter extends BaseAdapter {
+    class HomeAdapter extends RecyclerView.Adapter<HomeAdapter.RowHolder> {
         @Override
-        public int getCount() {
-            return networks.length();
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return networks.optJSONObject(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(int position, View recycle, ViewGroup parent) {
-            final JSONObject network = networks.optJSONObject(position);
-            LinearLayout row = Ui.card(MainActivity.this);
-            row.setOrientation(LinearLayout.VERTICAL);
+        public RowHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            FrameLayout row = Ui.cardFrame(MainActivity.this);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rowLp.bottomMargin = dp(14);
             row.setLayoutParams(rowLp);
+            return new RowHolder(row);
+        }
 
-            LinearLayout top = new LinearLayout(MainActivity.this);
-            top.setOrientation(LinearLayout.HORIZONTAL);
-            top.setGravity(Gravity.CENTER_VERTICAL);
+        @Override
+        public void onBindViewHolder(RowHolder holder, int position) {
+            holder.bind(networks.optJSONObject(position));
+        }
 
-            TextView name = Ui.body(MainActivity.this, network.optString("label"), Ui.TEXT);
-            name.setTextSize(16);
-            name.setTypeface(Typeface.DEFAULT_BOLD);
-            top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        @Override
+        public int getItemCount() {
+            return networks.length();
+        }
 
-            final String id = network.optString("id");
-            boolean live = NodeService.isCurrent(id);
-            String state = live ? (NodeService.vip.isEmpty() ? "入网中" : "运行中") : "未入网";
-            int stateColor = live ? Ui.OK : Ui.FAINT;
-            LinearLayout status = new LinearLayout(MainActivity.this);
-            status.setOrientation(LinearLayout.HORIZONTAL);
-            status.setGravity(Gravity.CENTER_VERTICAL);
-            status.addView(Ui.dot(MainActivity.this, live ? Ui.OK : Ui.FAINT));
-            status.addView(Ui.mono(MainActivity.this, state, stateColor, 12));
-            top.addView(status);
-            row.addView(top);
+        class RowHolder extends RecyclerView.ViewHolder {
+            final FrameLayout row;
 
-            JSONArray relay = network.optJSONArray("relay");
-            int relays = relay == null ? 0 : relay.length();
-            row.addView(Ui.keyRow(MainActivity.this, "NET", network.optString("net"), Ui.TEXT));
-            row.addView(Ui.keyRow(MainActivity.this, "RELAY", relays + " 条", Ui.TEXT));
+            RowHolder(FrameLayout row) {
+                super(row);
+                this.row = row;
+            }
 
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    open(network);
-                }
-            });
-            row.setOnLongClickListener(new View.OnLongClickListener() {
-                @Override
-                public boolean onLongClick(View v) {
-                    askNetwork(network);
-                    return true;
-                }
-            });
-            return row;
+            void bind(final JSONObject network) {
+                row.removeAllViews();
+
+                LinearLayout left = new LinearLayout(MainActivity.this);
+                left.setOrientation(LinearLayout.VERTICAL);
+
+                LinearLayout top = new LinearLayout(MainActivity.this);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+
+                TextView name = Ui.body(MainActivity.this, network.optString("label"), Ui.TEXT);
+                name.setTextSize(16);
+                name.setTypeface(Typeface.DEFAULT_BOLD);
+                top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+                final String id = network.optString("id");
+                boolean live = NodeService.isCurrent(id);
+                String state = live ? (NodeService.vip.isEmpty() ? "入网中" : "运行中") : "未入网";
+                int stateColor = live ? Ui.OK : Ui.FAINT;
+                LinearLayout status = new LinearLayout(MainActivity.this);
+                status.setOrientation(LinearLayout.HORIZONTAL);
+                status.setGravity(Gravity.CENTER_VERTICAL);
+                status.addView(Ui.dot(MainActivity.this, live ? Ui.OK : Ui.FAINT));
+                status.addView(Ui.mono(MainActivity.this, state, stateColor, 12));
+                top.addView(status);
+                left.addView(top);
+
+                JSONArray relay = network.optJSONArray("relay");
+                int relays = relay == null ? 0 : relay.length();
+                left.addView(Ui.keyRow(MainActivity.this, "NET", network.optString("net"), Ui.TEXT));
+                left.addView(Ui.keyRow(MainActivity.this, "RELAY", relays + " 个中继", Ui.TEXT));
+                row.addView(left, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                // 更多按钮叠加在右下角，不占顶部行宽度；固定见方贴底，不被拉伸。
+                FrameLayout.LayoutParams moreLp = new FrameLayout.LayoutParams(
+                        dp(44), dp(44), Gravity.BOTTOM | Gravity.RIGHT);
+                row.addView(Ui.moreButton(MainActivity.this, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        askNetwork(network);
+                    }
+                }), moreLp);
+
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        open(network);
+                    }
+                });
+            }
         }
     }
 }

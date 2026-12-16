@@ -1,6 +1,7 @@
 package com.dsh.peers;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -11,6 +12,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -25,6 +28,7 @@ public class NetworkActivity extends Activity {
     public static final String EXTRA_LABEL = "label";
 
     private String networkId = "";
+    private PeerStore peers;
     private TextView status;
     private TextView nameText;
     private TextView addrText;
@@ -49,6 +53,7 @@ public class NetworkActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         networkId = getIntent().getStringExtra(EXTRA_NETWORK);
+        peers = new PeerStore(this);
         setContentView(build());
         if (!NodeService.isCurrent(networkId)) enter();
     }
@@ -171,6 +176,56 @@ public class NetworkActivity extends Activity {
         startActivity(shell);
     }
 
+    /** 手动改动备注/置顶后强制重排刷新（轮询的集合比对不会因名称变化而触发）。 */
+    void refresh() {
+        shown.clear();
+        shown.addAll(orderPinned(NodeService.nodes()));
+        ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
+        list.setVisibility(shown.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    void askNode(final PeerList.Node node) {
+        final String key = PeerStore.key(node);
+        boolean pinned = peers.isPinned(key);
+        String title = peers.noteOf(key);
+        if (title.isEmpty()) title = node.shortName();
+        String[] actions = pinned ? new String[]{"备注", "取消置顶"} : new String[]{"备注", "置顶"};
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(actions, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) {
+                            renameNode(node);
+                            return;
+                        }
+                        peers.togglePin(key);
+                        refresh();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    void renameNode(final PeerList.Node node) {
+        final String key = PeerStore.key(node);
+        EditText input = new EditText(this);
+        input.setText(peers.noteOf(key));
+        input.setHint("留空就用节点名");
+        new AlertDialog.Builder(this)
+                .setTitle("备注")
+                .setView(input)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        peers.setNote(key, input.getText().toString());
+                        refresh();
+                    }
+                })
+                .show();
+    }
+
     void render() {
         boolean current = NodeService.isCurrent(networkId);
         boolean failed = !NodeService.error.isEmpty();
@@ -179,13 +234,14 @@ public class NetworkActivity extends Activity {
             status.setText(NodeService.error.isEmpty() ? "正在入网…" : NodeService.error);
             status.setTextColor(failed ? Ui.BAD : Ui.SUB);
         } else {
-            status.setText(NodeService.stage);
+            // 列表页只表达本机在网状态；"已接到某节点"是进会话后的转发就绪态，留给会话页，不在顶部显示。
+            status.setText("运行中");
             status.setTextColor(Ui.SUB);
         }
         addrText.setText(NodeService.vip.isEmpty() ? "—" : NodeService.vip);
         nameText.setText(localLabel(NodeService.localName));
-        List<PeerList.Node> fresh = NodeService.nodes();
-        if (fresh.size() != shown.size() || !sameNames(fresh)) {
+        List<PeerList.Node> fresh = orderPinned(NodeService.nodes());
+        if (fresh.size() != shown.size() || !sameSet(fresh)) {
             shown.clear();
             shown.addAll(fresh);
             ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
@@ -193,10 +249,29 @@ public class NetworkActivity extends Activity {
         list.setVisibility(shown.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    boolean sameNames(List<PeerList.Node> fresh) {
-        for (int i = 0; i < fresh.size(); i++) {
-            if (!fresh.get(i).vip.equals(shown.get(i).vip)) return false;
-            if (fresh.get(i).latency != shown.get(i).latency) return false;
+    /** 置顶节点排在最前，按置顶先后；其余保持内核表原顺序。 */
+    List<PeerList.Node> orderPinned(List<PeerList.Node> fresh) {
+        List<String> pinned = peers.pinnedKeys();
+        List<PeerList.Node> out = new ArrayList<PeerList.Node>();
+        for (String key : pinned) {
+            for (PeerList.Node node : fresh) {
+                if (key.equals(PeerStore.key(node))) {
+                    out.add(node);
+                    break;
+                }
+            }
+        }
+        for (PeerList.Node node : fresh) {
+            if (!pinned.contains(PeerStore.key(node))) out.add(node);
+        }
+        return out;
+    }
+
+    boolean sameSet(List<PeerList.Node> fresh) {
+        java.util.Set<String> before = new java.util.HashSet<String>();
+        for (PeerList.Node node : shown) before.add(node.vip);
+        for (PeerList.Node node : fresh) {
+            if (!before.contains(node.vip)) return false;
         }
         return true;
     }
@@ -234,24 +309,43 @@ public class NetworkActivity extends Activity {
         @Override
         public View getView(int position, View recycle, ViewGroup parent) {
             final PeerList.Node node = shown.get(position);
-            LinearLayout row = Ui.card(NetworkActivity.this);
-            row.setOrientation(LinearLayout.VERTICAL);
+            final String key = PeerStore.key(node);
+            final boolean pinned = peers.isPinned(key);
+            FrameLayout row = Ui.cardFrame(NetworkActivity.this);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             row.setLayoutParams(rowLp);
+
+            LinearLayout left = new LinearLayout(NetworkActivity.this);
+            left.setOrientation(LinearLayout.VERTICAL);
 
             LinearLayout top = new LinearLayout(NetworkActivity.this);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView name = Ui.body(NetworkActivity.this, node.shortName(), Ui.TEXT);
+            String note = peers.noteOf(key);
+            String title = note.isEmpty() ? node.shortName() : note;
+            TextView name = Ui.body(NetworkActivity.this, title, Ui.TEXT);
             name.setTextSize(16);
             name.setTypeface(Typeface.DEFAULT_BOLD);
             top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
             String kind = node.kind();
             int chipColor = "desktop".equals(kind) ? Ui.ACCENT : Ui.OK;
-            top.addView(Ui.chip(NetworkActivity.this, node.label(), chipColor));
+            TextView kindChip = Ui.chip(NetworkActivity.this, node.label(), chipColor);
+            LinearLayout.LayoutParams kindLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            kindLp.leftMargin = dp(8);
+            kindChip.setLayoutParams(kindLp);
+            top.addView(kindChip);
+            if (pinned) {
+                TextView pinChip = Ui.chip(NetworkActivity.this, "置顶", Ui.ACCENT);
+                LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                pinLp.leftMargin = dp(6);
+                pinChip.setLayoutParams(pinLp);
+                top.addView(pinChip);
+            }
             TextView go = Ui.body(NetworkActivity.this, "进入", Ui.ACCENT);
             go.setTextSize(14);
             go.setTypeface(Typeface.DEFAULT_BOLD);
@@ -259,11 +353,24 @@ public class NetworkActivity extends Activity {
             goLp.leftMargin = dp(10);
             go.setLayoutParams(goLp);
             top.addView(go);
-            row.addView(top);
+            left.addView(top);
 
-            row.addView(Ui.keyRow(NetworkActivity.this, "ADDRESS", node.vip, Ui.TEXT));
-            row.addView(Ui.keyRow(NetworkActivity.this, "RTT",
+            left.addView(Ui.keyRow(NetworkActivity.this, "HOST", node.shortName(), Ui.TEXT));
+            left.addView(Ui.keyRow(NetworkActivity.this, "ADDRESS", node.vip, Ui.TEXT));
+            left.addView(Ui.keyRow(NetworkActivity.this, "RTT",
                     node.latency >= 0 ? node.latency + " ms" : "—", Ui.TEXT));
+            row.addView(left, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            // 更多按钮叠加在右下角，不占顶部行宽度；固定见方贴底，不被拉伸。
+            FrameLayout.LayoutParams moreLp = new FrameLayout.LayoutParams(
+                    dp(44), dp(44), Gravity.BOTTOM | Gravity.RIGHT);
+            row.addView(Ui.moreButton(NetworkActivity.this, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    askNode(node);
+                }
+            }), moreLp);
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
