@@ -182,6 +182,13 @@ public class NetworkActivity extends Activity {
         intent.putExtra(NodeService.EXTRA_TARGET_VIP, node.vip);
         startService(intent);
 
+        if ("files".equals(mode)) {
+            Intent files = new Intent(this, FilesActivity.class);
+            files.putExtra(FilesActivity.EXTRA_NETWORK, networkId);
+            files.putExtra(FilesActivity.EXTRA_NAME, node.name);
+            startActivity(files);
+            return;
+        }
         Intent shell = new Intent(this, ShellActivity.class);
         shell.putExtra(ShellActivity.EXTRA_NETWORK, networkId);
         shell.putExtra(ShellActivity.EXTRA_NAME, node.name);

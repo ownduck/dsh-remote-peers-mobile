@@ -33,7 +33,7 @@ public final class PeerList {
         }
     }
 
-    public static List<Node> parse(String infosJson, String myVip) {
+    public static List<Node> parse(String infosJson, String myVip, String myName) {
         List<Node> nodes = new ArrayList<Node>();
         JSONObject instance = firstInstance(infosJson);
         if (instance == null) return nodes;
@@ -53,7 +53,9 @@ public final class PeerList {
                     ? (ms == null ? -1 : ms)
                     : (path > 0 ? path : -1);
             if (node.vip.isEmpty() || node.name.isEmpty()) continue;
+            // 本机条目：地址未就绪的快照里地址可能暂时对不上，再按本机名兜底剔掉。
             if (node.vip.equals(myVip)) continue;
+            if (myName != null && myName.equals(node.name)) continue;
             nodes.add(node);
         }
         return nodes;

@@ -114,6 +114,10 @@ public class ShellActivity extends Activity {
         // 网页自身一屏铺满、内部消息区自己滚：关掉 WebView 过度滚动回弹与常驻竖条，避免整页被轻微拖动。
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
+        // 文件/观看页不需要长按选文本：关掉原生长按手势，避免长按判定与纵向滚动起手竞争。
+        if (files || watch) {
+            web.setLongClickable(false);
+        }
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -316,11 +320,10 @@ public class ShellActivity extends Activity {
         access.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                android.content.Intent i = new android.content.Intent(ShellActivity.this, ShellActivity.class);
-                i.putExtra(EXTRA_NETWORK, networkId);
-                i.putExtra(EXTRA_NAME, label);
-                i.putExtra(EXTRA_MODE, "files");
-                startActivity(i);
+                android.content.Intent f = new android.content.Intent(ShellActivity.this, FilesActivity.class);
+                f.putExtra(FilesActivity.EXTRA_NETWORK, networkId);
+                f.putExtra(FilesActivity.EXTRA_NAME, label);
+                startActivity(f);
                 finish();
             }
         });
@@ -479,7 +482,7 @@ public class ShellActivity extends Activity {
                                 if (watch) {
                                     loadWatch(token);
                                 } else if (files) {
-                                    loadFiles(token);
+                                    loadPreview(token);
                                 } else {
                                     String url = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/?token=" + token;
                                     web.loadUrl(url);
@@ -521,15 +524,17 @@ public class ShellActivity extends Activity {
         web.loadDataWithBaseURL(base, readAsset("watch.html"), "text/html", "UTF-8", "about:blank");
     }
 
-    /** files 模式：加载内置 SFTP 文件浏览页，经本地文件桥调 Java 侧封装。 */
-    void loadFiles(String token) {
+    /** files 模式：纯预览壳，加载内置 preview.html，按 query 指定的文件经本地桥调 Java 侧封装。 */
+    void loadPreview(String token) {
         String vip = NodeService.targetVip == null ? "" : NodeService.targetVip;
         String name = NodeService.targetName == null ? "" : NodeService.targetName;
         String display = displayText(findNode(label));
-        String base = "http://127.0.0.1:" + NodeCore.BRIDGE_PORT + "/files.html?"
+        String path = getIntent().getStringExtra(FilesActivity.EXTRA_PATH);
+        String file = getIntent().getStringExtra(FilesActivity.EXTRA_FILE);
+        String base = "http://127.0.0.1:" + NodeCore.BRIDGE_PORT + "/preview.html?"
                 + "token=" + enc(token) + "&vip=" + enc(vip) + "&name=" + enc(name)
-                + "&display=" + enc(display);
-        web.loadDataWithBaseURL(base, readAsset("files.html"), "text/html", "UTF-8", "about:blank");
+                + "&display=" + enc(display) + "&path=" + enc(path) + "&file=" + enc(file);
+        web.loadDataWithBaseURL(base, readAsset("preview.html"), "text/html", "UTF-8", "about:blank");
     }
 
     static String enc(String s) {
@@ -706,7 +711,7 @@ public class ShellActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            // 观看/文件页返回即退出回节点列表；会话页仍由顶栏入口走，不让误退。
+            // 观看/文件页只结束本页：文件预览回上一层文件列表，观看回节点列表；会话页由顶栏入口退出。
             if (watch || files) finish();
             return true;
         }

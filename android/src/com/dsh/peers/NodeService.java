@@ -51,9 +51,9 @@ public class NodeService extends Service {
         if (c == null) return;
         String infos = c.infos();
         if (infos == null || infos.isEmpty()) return;
-        c.refreshVip(infos);
+        vip = c.refreshVip(infos);
         localName = PeerList.myName(infos);
-        snapshot = PeerList.parse(infos, vip);
+        snapshot = PeerList.parse(infos, vip, localName);
     }
 
     /** 这个网络是否已经在这个进程里跑着。 */

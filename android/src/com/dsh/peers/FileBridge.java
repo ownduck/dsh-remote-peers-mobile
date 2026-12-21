@@ -29,14 +29,14 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * 本机回环文件桥：WebView 里的 files.html 经 `127.0.0.1:22225` 调 Java 侧 {@link SftpPeer}。
+ * 本机回环文件桥：预览 WebView（preview.html）经 `127.0.0.1:22225` 调 Java 侧 {@link SftpPeer}。
  * 回环不对外暴露，鉴权只认本机；SFTP 连接复用一条，断线按需重连。
  *
- * 只读路由：
- *  - GET `/fm/roots`            根目录与权限档占位
- *  - GET `/fm/list?path=`       列目录
+ * 只读路由（预览 WebView 用）：
  *  - GET `/fm/raw?path=`        文件字节流（预览/下载，HEAD 只回头）
+ *  - GET `/fm/office-pdf?path=` Office 旁路转 PDF
  *  - GET `/asset?name=`         插件自带渲染库资源（pdfjs 主库/worker/cmaps/字体/wasm）
+ * 列表与根信息由原生列表页经 {@link #meta()} / {@link #listEntries(String)} 直调，不走 HTTP。
  */
 public class FileBridge {
 
@@ -172,17 +172,7 @@ public class FileBridge {
         Map<String, String> params = parseQuery(query);
         String file = params.get("path");
         try {
-            if ("/fm/roots".equals(path)) {
-                replyJson(client, 200, roots());
-            } else if ("/fm/list".equals(path)) {
-                String dir = normalize(file == null ? "/" : file);
-                JSONArray entries = new JSONArray(peer().list(dir));
-                JSONObject body = new JSONObject();
-                body.put("path", dir);
-                body.put("parent", parentOf(dir));
-                body.put("entries", entries);
-                replyJson(client, 200, body);
-            } else if ("/fm/raw".equals(path)) {
+            if ("/fm/raw".equals(path)) {
                 raw(client, method, normalize(file == null ? "" : file), range);
             } else if ("/fm/office-pdf".equals(path)) {
                 officePdf(client, normalize(file == null ? "" : file));
@@ -199,13 +189,19 @@ public class FileBridge {
     }
 
     /**
-     * 面板根信息：权限档/平台/盘符/工作目录都实时问对端插件。档位会在对端被改，
+     * 原生列表直调：根信息（权限档/平台/盘符/工作目录）。档位会在对端被改，
      * 不能跨页面缓存旧值；换节点由 SFTP 会话隔离兜底，这里每次重取。
      */
-    JSONObject roots() throws Exception {
+    public JSONObject meta() throws Exception {
         synchronized (lock) {
             return buildMeta();
         }
+    }
+
+    /** 原生列表直调：列目录条目（目录优先、名称忽略大小写排序，口径同桌面）。 */
+    public JSONArray listEntries(String dir) throws Exception {
+        String d = normalize(dir);
+        return new JSONArray(peer().list(d));
     }
 
     /**
@@ -249,6 +245,7 @@ public class FileBridge {
             platform = status.optString("platform", "");
             statusRoot = status.optString("root", "");
         }
+        diag("meta status access=" + access + " platform=" + platform + " root=" + statusRoot);
 
         JSONObject rootsBody = peerJson("/remote-peers/fs/roots");
         if (rootsBody != null && rootsBody.optJSONArray("roots") != null) {
@@ -266,10 +263,12 @@ public class FileBridge {
             }
         }
         candidate = normalizeRemotePath(candidate);
+        diag("meta candidate=" + candidate);
         if (!candidate.isEmpty()) {
             try {
                 JSONObject st = peer().stat(candidate);
                 if (st.optBoolean("directory")) home = candidate;
+                diag("meta stat ok dir=" + st.optBoolean("directory") + " -> home=" + home);
             } catch (Exception e) {
                 diag("工作目录校验不存在: " + candidate + " - " + e.getMessage());
             }
