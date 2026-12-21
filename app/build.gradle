@@ -65,6 +65,7 @@ android {
             manifest.srcFile '../android/AndroidManifest.xml'
             java.srcDirs = ['../android/src']
             res.srcDirs = ['../android/res']
+            assets.srcDirs = ['../android/assets']
             jniLibs.srcDirs = ['../android/lib']
         }
     }

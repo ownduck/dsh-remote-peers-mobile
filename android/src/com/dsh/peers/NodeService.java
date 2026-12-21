@@ -12,8 +12,13 @@ import android.os.IBinder;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /** 前台服务：入网、sshd、网关都挂在它身上，App 退到后台也不断。 */
 public class NodeService extends Service {
@@ -71,7 +76,11 @@ public class NodeService extends Service {
     private static volatile NodeCore kernel;
     private NodeCore core;
     private PeerGateway gateway;
+    private static volatile FileBridge bridge;
     private Thread worker;
+
+    /** 当前活跃的文件桥，供 ShellActivity 下载落盘复用同一条 SFTP 连接。 */
+    static FileBridge activeBridge() { return bridge; }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -120,11 +129,24 @@ public class NodeService extends Service {
     void log(String text) {
         stage = text;
         android.util.Log.i("Peers", text);
+        appendDiag(text);
+    }
+
+    /** 阶段日志同步落 filesDir/rp-debug.log，绕开部分 ROM 对三方 App logcat 的限制。 */
+    private void appendDiag(String text) {
+        try {
+            File f = new File(getFilesDir(), "rp-debug.log");
+            String stamp = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new Date());
+            FileOutputStream fos = new FileOutputStream(f, true);
+            fos.write((stamp + " " + text + "\n").getBytes(StandardCharsets.UTF_8));
+            fos.close();
+        } catch (Exception ignored) { }
     }
 
     /** 记录当前错误，供界面状态展示。 */
     void recordError(String text) {
         error = text;
+        appendDiag("错误: " + text);
     }
 
     /** 内核常驻时，按目标动态加/删转发，毫秒级完成，不重启实例。 */
@@ -145,6 +167,8 @@ public class NodeService extends Service {
                     } else {
                         stage = "接通中";
                         c.setForward(targetVip, targetPort);
+                        int ssh = NodeCore.sshPortFor(targetVip);
+                        log("已接到 " + targetName + " 网关=" + targetVip + ":" + targetPort + " ssh=" + targetVip + ":" + ssh);
                         stage = "已接到 " + targetName;
                     }
                 } catch (Exception e) {
@@ -259,12 +283,24 @@ public class NodeService extends Service {
                     int gatewayPort = NodeCore.gatewayPortFor(mine);
                     stage = "起网关";
                     gateway.start(gatewayPort);
+
+                    stage = "起文件桥";
+                    bridge = new FileBridge(NodeService.this, code.token, new FileBridge.Log() {
+                        @Override
+                        public void line(String text) { log(text); }
+                        @Override
+                        public void debug(String text) { android.util.Log.i("Peers", text); }
+                    });
+                    bridge.start();
+
                     sshLine = "ssh " + mine + ":" + sshPort + "（用户 dsh，口令同网关口令）\n网关 " + mine + ":" + gatewayPort;
 
                     refresh();
                     if (targetPort != 0) {
                         stage = "接通中";
                         core.setForward(targetVip, targetPort);
+                        int ssh = NodeCore.sshPortFor(targetVip);
+                        log("已接到 " + targetName + " 网关=" + targetVip + ":" + targetPort + " ssh=" + targetVip + ":" + ssh);
                     }
                     stage = targetPort == 0 ? "运行中" : "已接到 " + targetName;
                     pulseGate();
@@ -293,6 +329,9 @@ public class NodeService extends Service {
         PeerGateway g = gateway;
         gateway = null;
         if (g != null) g.stop();
+        FileBridge b = bridge;
+        bridge = null;
+        if (b != null) b.stop();
         if (c != null) {
             try { c.stopSsh(); } catch (Exception ignored) { }
         }

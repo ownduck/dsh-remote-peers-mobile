@@ -1,16 +1,30 @@
 package com.dsh.peers;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.database.Cursor;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -22,16 +36,23 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.util.List;
+import java.util.Locale;
 
 /** 壳：把所选节点的网页装进 WebView，顶上这栏是本 App 自己的，跟网页无关。 */
 public class ShellActivity extends Activity {
 
     public static final String EXTRA_NETWORK = "network";
     public static final String EXTRA_NAME = "name";
+    public static final String EXTRA_MODE = "mode";
 
     private WebView web;
     private TextView veil;
@@ -41,6 +62,13 @@ public class ShellActivity extends Activity {
     private PeerStore peers;
     private String networkId = "";
     private String label = "";
+    private String mode = "session";
+    /** watch：直连本地复现的观看页，横屏沉浸式；files：内置 SFTP 文件浏览页；session：进对端主应用会话页。 */
+    private boolean watch;
+    private boolean files;
+    private LinearLayout expandRow;
+    private TextView actionToggle;
+    private boolean actionsOpen = false;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean gone = false;
     private int loading = 0;
@@ -55,14 +83,30 @@ public class ShellActivity extends Activity {
         super.onCreate(savedInstanceState);
         networkId = getIntent().getStringExtra(EXTRA_NETWORK);
         label = getIntent().getStringExtra(EXTRA_NAME);
+        mode = getIntent().getStringExtra(EXTRA_MODE);
+        if (mode == null || mode.isEmpty()) mode = "session";
+        watch = "watch".equals(mode);
+        files = "files".equals(mode);
         peers = new PeerStore(this);
+
+        if (watch) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            applyImmersive();
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Ui.BG);
 
-        page.addView(bar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!watch && !files) {
+            page.addView(bar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            page.addView(actionRow(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         FrameLayout body = new FrameLayout(this);
         body.setBackgroundColor(Color.WHITE);
@@ -76,15 +120,35 @@ public class ShellActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
+        // WebRTC 画面是静音自动播放，不等用户手势。
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        // WebView 调试只在可调试构建里开，release 包自动关闭。
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
         // 静态 JS/CSS 走浏览器缓存，二次进入不再重复拉取。
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void exit() { finish(); }
+        }, "AppBridge");
         web.setWebChromeClient(new WebChromeClient());
+        web.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                if (!files || url == null || !url.contains("/fm/raw")) return;
+                String path = queryParam(url, "path");
+                if (path.isEmpty()) return;
+                String name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
+                downloadToPublic(path, sanitize(name));
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript(FIX_CSS_JS, null);
+                if (!watch) view.evaluateJavascript(FIX_CSS_JS, null);
                 hideVeil();
             }
 
@@ -108,8 +172,24 @@ public class ShellActivity extends Activity {
         Bars.pad(page, 0, 0, 0, 0);
         setContentView(page);
 
-        showName();
+        if (!watch && !files) showName();
         load();
+    }
+
+    /** 沉浸式横屏：隐藏系统状态栏与导航条，观看页铺满。 */
+    void applyImmersive() {
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (watch) applyImmersive();
+        else setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
 
     void showName() {
@@ -184,6 +264,19 @@ public class ShellActivity extends Activity {
 
         bar.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
+        actionToggle = new TextView(this);
+        actionToggle.setText("操作  ▾");
+        actionToggle.setTextSize(13);
+        actionToggle.setTextColor(Ui.ACCENT);
+        actionToggle.setPadding(dp(10), dp(10), dp(10), dp(10));
+        actionToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleActions();
+            }
+        });
+        bar.addView(actionToggle);
+
         TextView home = new TextView(this);
         home.setText("切换网络 ›");
         home.setTextSize(13);
@@ -197,6 +290,72 @@ public class ShellActivity extends Activity {
         });
         bar.addView(home);
         return bar;
+    }
+
+    /** 顶栏下方的操作展开行：观看 / 访问，默认收起。 */
+    View actionRow() {
+        expandRow = new LinearLayout(this);
+        expandRow.setOrientation(LinearLayout.HORIZONTAL);
+        expandRow.setBackgroundColor(Ui.PANEL);
+        expandRow.setPadding(dp(16), dp(8), dp(16), dp(8));
+        expandRow.setVisibility(View.GONE);
+
+        TextView watch = actionPill("观看桌面", false);
+        watch.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.Intent i = new android.content.Intent(ShellActivity.this, ShellActivity.class);
+                i.putExtra(EXTRA_NETWORK, networkId);
+                i.putExtra(EXTRA_NAME, label);
+                i.putExtra(EXTRA_MODE, "watch");
+                startActivity(i);
+                finish();
+            }
+        });
+        TextView access = actionPill("访问文件", false);
+        access.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.Intent i = new android.content.Intent(ShellActivity.this, ShellActivity.class);
+                i.putExtra(EXTRA_NETWORK, networkId);
+                i.putExtra(EXTRA_NAME, label);
+                i.putExtra(EXTRA_MODE, "files");
+                startActivity(i);
+                finish();
+            }
+        });
+        expandRow.addView(watch, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams accLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        accLp.leftMargin = dp(8);
+        expandRow.addView(access, accLp);
+        return expandRow;
+    }
+
+    void toggleActions() {
+        actionsOpen = !actionsOpen;
+        updateActions();
+    }
+
+    void updateActions() {
+        expandRow.setVisibility(actionsOpen ? View.VISIBLE : View.GONE);
+        actionToggle.setText(actionsOpen ? "操作  ▴" : "操作  ▾");
+    }
+
+    /** 远程操作展开后的大按钮：描边胶囊；禁用态灰边灰字。 */
+    TextView actionPill(String text, boolean disabled) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setTextColor(disabled ? Ui.FAINT : Ui.ACCENT);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0x00000000);
+        g.setStroke(dp(1), disabled ? Ui.EDGE : Ui.ACCENT);
+        g.setCornerRadius(dp(8));
+        b.setBackground(g);
+        b.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return b;
     }
 
     void goNetworks() {
@@ -313,11 +472,16 @@ public class ShellActivity extends Activity {
                 int seen = NodeService.gateVersion;
                 for (int i = 0; i < 120 && !gone && round == loading; i++) {
                     if (NodeService.isCurrent(networkId) && NodeService.stage.equals(ready)) {
-                        final String url = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/?token=" + token;
                         ui.post(new Runnable() {
                             @Override
                             public void run() {
-                                if (round == loading) {
+                                if (round != loading) return;
+                                if (watch) {
+                                    loadWatch(token);
+                                } else if (files) {
+                                    loadFiles(token);
+                                } else {
+                                    String url = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/?token=" + token;
                                     web.loadUrl(url);
                                 }
                             }
@@ -346,6 +510,186 @@ public class ShellActivity extends Activity {
         }, "shell-open").start();
     }
 
+    /** watch 模式：直接加载 App 内置的观看页，不经过对端主应用。 */
+    void loadWatch(String token) {
+        String vip = NodeService.targetVip == null ? "" : NodeService.targetVip;
+        String name = NodeService.targetName == null ? "" : NodeService.targetName;
+        String display = displayText(findNode(label));
+        String base = "http://127.0.0.1:" + NodeCore.FORWARD_PORT + "/watch.html?"
+                + "token=" + enc(token) + "&vip=" + enc(vip) + "&name=" + enc(name)
+                + "&display=" + enc(display);
+        web.loadDataWithBaseURL(base, readAsset("watch.html"), "text/html", "UTF-8", "about:blank");
+    }
+
+    /** files 模式：加载内置 SFTP 文件浏览页，经本地文件桥调 Java 侧封装。 */
+    void loadFiles(String token) {
+        String vip = NodeService.targetVip == null ? "" : NodeService.targetVip;
+        String name = NodeService.targetName == null ? "" : NodeService.targetName;
+        String display = displayText(findNode(label));
+        String base = "http://127.0.0.1:" + NodeCore.BRIDGE_PORT + "/files.html?"
+                + "token=" + enc(token) + "&vip=" + enc(vip) + "&name=" + enc(name)
+                + "&display=" + enc(display);
+        web.loadDataWithBaseURL(base, readAsset("files.html"), "text/html", "UTF-8", "about:blank");
+    }
+
+    static String enc(String s) {
+        try { return URLEncoder.encode(s, "UTF-8"); } catch (Exception e) { return ""; }
+    }
+
+    /** files 模式下载：经本地桥复用 SFTP 连接，写入公共 Download 集合，系统下载管理器/文件管理器可见。 */
+    void downloadToPublic(String path, String name) {
+        final String mime = mimeOf(name);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                InputStream in = null;
+                OutputStream out = null;
+                Uri saved = null;
+                try {
+                    FileBridge b = NodeService.activeBridge();
+                    if (b == null) throw new Exception("文件桥还没就绪");
+                    deleteExistingDownload(name);
+                    in = b.openDownload(path);
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    saved = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (saved == null) throw new Exception("建不了下载条目");
+                    out = getContentResolver().openOutputStream(saved);
+                    if (out == null) throw new Exception("写不了下载文件");
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.flush();
+                    final Uri savedUri = saved;
+                    final String savedName = name;
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() { openWithSystem(savedUri, mime, savedName); }
+                    });
+                } catch (Exception e) {
+                    // 半成品条目清掉，避免下载目录留下空壳。
+                    if (saved != null) {
+                        try { getContentResolver().delete(saved, null, null); } catch (Exception ignored) { }
+                    }
+                    final String msg = String.valueOf(e.getMessage() == null ? e : e.getMessage());
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Toast.makeText(ShellActivity.this, "下载失败：" + msg, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                } finally {
+                    try { if (out != null) out.close(); } catch (Exception ignored) { }
+                    try { if (in != null) in.close(); } catch (Exception ignored) { }
+                }
+            }
+        }, "fm-download").start();
+    }
+
+    /** 同名覆盖：删掉下载目录里已有的同名条目，避免重复下载留下 (1)/(2) 副本。 */
+    private void deleteExistingDownload(String name) {
+        android.content.ContentResolver resolver = getContentResolver();
+        try (Cursor c = resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[]{ MediaStore.Downloads._ID },
+                MediaStore.Downloads.DISPLAY_NAME + " = ?",
+                new String[]{ name }, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                try {
+                    resolver.delete(ContentUris.withAppendedId(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null);
+                } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    /** 写完弹系统选择器交给对应应用打开；无可处理应用时提示已落到下载目录。 */
+    void openWithSystem(Uri uri, String mime, String name) {
+        Toast.makeText(this, "已保存：" + name, Toast.LENGTH_LONG).show();
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, mime);
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(android.content.Intent.createChooser(intent, "打开方式"));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "没有可打开「" + name + "」的应用，文件已保存到下载目录", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 扩展名 → MIME；归档/未知类型交系统按通用类型兜底。 */
+    static String mimeOf(String name) {
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".bmp")) return "image/bmp";
+        if (n.endsWith(".svg")) return "image/svg+xml";
+        if (n.endsWith(".mp4")) return "video/mp4";
+        if (n.endsWith(".webm")) return "video/webm";
+        if (n.endsWith(".ogv")) return "video/ogg";
+        if (n.endsWith(".mov")) return "video/quicktime";
+        if (n.endsWith(".m4v")) return "video/x-m4v";
+        if (n.endsWith(".mkv")) return "video/x-matroska";
+        if (n.endsWith(".avi")) return "video/x-msvideo";
+        if (n.endsWith(".mp3")) return "audio/mpeg";
+        if (n.endsWith(".wav")) return "audio/wav";
+        if (n.endsWith(".m4a")) return "audio/mp4";
+        if (n.endsWith(".flac")) return "audio/flac";
+        if (n.endsWith(".ogg") || n.endsWith(".oga")) return "audio/ogg";
+        if (n.endsWith(".aac")) return "audio/aac";
+        if (n.endsWith(".opus")) return "audio/ogg";
+        if (n.endsWith(".doc")) return "application/msword";
+        if (n.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (n.endsWith(".ppt")) return "application/vnd.ms-powerpoint";
+        if (n.endsWith(".pptx")) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        if (n.endsWith(".xls")) return "application/vnd.ms-excel";
+        if (n.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if (n.endsWith(".csv")) return "text/csv";
+        if (n.endsWith(".txt") || n.endsWith(".log") || n.endsWith(".ini") || n.endsWith(".conf")) return "text/plain";
+        if (n.endsWith(".html") || n.endsWith(".htm")) return "text/html";
+        if (n.endsWith(".md")) return "text/markdown";
+        if (n.endsWith(".zip")) return "application/zip";
+        if (n.endsWith(".rar")) return "application/x-rar-compressed";
+        if (n.endsWith(".7z")) return "application/x-7z-compressed";
+        if (n.endsWith(".tar")) return "application/x-tar";
+        if (n.endsWith(".gz")) return "application/gzip";
+        return "*/*";
+    }
+
+    static String queryParam(String url, String key) {
+        int q = url.indexOf('?');
+        if (q < 0) return "";
+        for (String part : url.substring(q + 1).split("&")) {
+            int eq = part.indexOf('=');
+            if (eq < 0 || !part.substring(0, eq).equals(key)) continue;
+            try { return URLDecoder.decode(part.substring(eq + 1), "UTF-8"); }
+            catch (Exception ignored) { return ""; }
+        }
+        return "";
+    }
+
+    /** 文件名去掉文件系统非法字符，空名兜底。 */
+    static String sanitize(String name) {
+        String cleaned = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return cleaned.isEmpty() ? "下载文件" : cleaned;
+    }
+
+    String readAsset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            byte[] buf = new byte[in.available()];
+            int n = in.read(buf);
+            return new String(buf, 0, n, "UTF-8");
+        } catch (Exception e) {
+            return "<body style=\"background:#0f1115;color:#fff\">观看页资源缺失</body>";
+        }
+    }
+
     void hideVeil() {
         if (failed) return;
         if (veil.getVisibility() == View.VISIBLE) veil.setVisibility(View.GONE);
@@ -361,8 +705,11 @@ public class ShellActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        // 这一页就是干活的地方，返回键不让退，用顶栏那三个入口走。
-        if (keyCode == KeyEvent.KEYCODE_BACK) return true;
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            // 观看/文件页返回即退出回节点列表；会话页仍由顶栏入口走，不让误退。
+            if (watch || files) finish();
+            return true;
+        }
         return super.onKeyDown(keyCode, event);
     }
 

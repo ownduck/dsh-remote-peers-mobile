@@ -11,6 +11,14 @@ public class NodeCore {
 
     /** 打开节点页的本地入口：`127.0.0.1:22222` 经隧道落到对端网关口。 */
     public static final int FORWARD_PORT = 22222;
+    /** 观看媒体的本地 UDP 入口：转发到对端 go2rtc WebRTC 口（与桌面插件 SCREEN_PORTS.webrtc 同口径）。 */
+    public static final int MEDIA_UDP_PORT = 22223;
+    /** SFTP 的本地 TCP 入口：转发到对端节点 SSH 口（20300+末段），与桌面 ensurePortForward 同口径。 */
+    public static final int SSH_FORWARD_PORT = 22224;
+    /** App 本地文件桥的回环 HTTP 口：WebView 经它调 Java 侧 SFTP 封装，不经过内核隧道。 */
+    public static final int BRIDGE_PORT = 22225;
+    /** 对端 go2rtc WebRTC 监听口。 */
+    public static final int PEER_WEBRTC_PORT = 8555;
 
     private final File dir;
     private final Log log;
@@ -54,16 +62,21 @@ public class NodeCore {
     }
 
     /**
-     * 运行期把本地 FORWARD_PORT 转发到对端 dstIp:dstPort，内核不重启。
-     * 先 CLEAR 再 ADD：本 App 只有这一条转发，CLEAR 不依赖旧目标即可清掉旧规则；
+     * 运行期把本地端口转发到对端 dstIp:dstPort，内核不重启。
+     * 先 CLEAR 再 ADD：本 App 只有这一组转发，CLEAR 不依赖旧目标即可清掉旧规则；
      * 不能用只带 bindAddr 的 REMOVE——服务端匹配要求 dst_addr 也相等，漏删会让新旧两条规则抢同一端口。
+     * TCP 那条走节点页；UDP 那条走观看媒体（go2rtc WebRTC）。
      */
     public void setForward(String dstIp, int dstPort) throws Exception {
-        String bindAddr = socketAddr("127.0.0.1", FORWARD_PORT);
-        String dstAddr = socketAddr(dstIp, dstPort);
-        String addCfg = "{\"bindAddr\":" + bindAddr + ",\"dstAddr\":" + dstAddr + ",\"socketType\":\"TCP\"}";
+        int sshPort = sshPortFor(dstIp);
+        String tcpCfg = "{\"bindAddr\":" + socketAddr("127.0.0.1", FORWARD_PORT)
+                + ",\"dstAddr\":" + socketAddr(dstIp, dstPort) + ",\"socketType\":\"TCP\"}";
+        String sshCfg = "{\"bindAddr\":" + socketAddr("127.0.0.1", SSH_FORWARD_PORT)
+                + ",\"dstAddr\":" + socketAddr(dstIp, sshPort) + ",\"socketType\":\"TCP\"}";
+        String udpCfg = "{\"bindAddr\":" + socketAddr("127.0.0.1", MEDIA_UDP_PORT)
+                + ",\"dstAddr\":" + socketAddr(dstIp, PEER_WEBRTC_PORT) + ",\"socketType\":\"UDP\"}";
         String patch = "{\"portForwards\":[{\"action\":\"CLEAR\"},{\"action\":\"ADD\",\"cfg\":"
-                + addCfg + "}]}";
+                + tcpCfg + "},{\"action\":\"ADD\",\"cfg\":" + sshCfg + "},{\"action\":\"ADD\",\"cfg\":" + udpCfg + "}]}";
         callPatch(patch);
     }
 
@@ -176,6 +189,9 @@ public class NodeCore {
         sb.append("no_tun = true\n");
         // UDP 直连隧道开 FEC 前向纠错，抗公网 UDP 丢包（对端也需 2.7.1 且开启才生效）。
         sb.append("enable_udp_fec = true\n");
+        // KCP 代理：把隧道里的 TCP 流封成 KCP 抗丢包；FEC 纳入 KCP，与桌面端口径一致，两端同开才生效。
+        sb.append("enable_kcp_proxy = true\n");
+        sb.append("enable_udp_fec_kcp = true\n");
         return sb.toString();
     }
 }

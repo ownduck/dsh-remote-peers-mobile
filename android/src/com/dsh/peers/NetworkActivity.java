@@ -3,8 +3,10 @@ package com.dsh.peers;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,7 +21,9 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** 一个网络里的节点：只列着，点了才连。 */
 public class NetworkActivity extends Activity {
@@ -35,6 +39,8 @@ public class NetworkActivity extends Activity {
     private View statusDot;
     private ListView list;
     private final List<PeerList.Node> shown = new ArrayList<PeerList.Node>();
+    /** 展开了「远程操作」的节点 VIP。 */
+    private final Set<String> expanded = new HashSet<String>();
     private final Handler ticker = new Handler(Looper.getMainLooper());
     /** 刚进页面先密一点，节点上得快；稳定后放慢，页面不在前台就停。 */
     private int ticks = 0;
@@ -52,6 +58,7 @@ public class NetworkActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         networkId = getIntent().getStringExtra(EXTRA_NETWORK);
         peers = new PeerStore(this);
         setContentView(build());
@@ -61,6 +68,7 @@ public class NetworkActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         ticks = 0;
         ticker.removeCallbacks(poll);
         ticker.post(poll);
@@ -163,6 +171,10 @@ public class NetworkActivity extends Activity {
     }
 
     void open(PeerList.Node node) {
+        open(node, "session");
+    }
+
+    void open(PeerList.Node node, String mode) {
         Intent intent = new Intent(this, NodeService.class);
         intent.setAction(NodeService.ACTION_START);
         intent.putExtra(NodeService.EXTRA_NETWORK, networkId);
@@ -173,6 +185,7 @@ public class NetworkActivity extends Activity {
         Intent shell = new Intent(this, ShellActivity.class);
         shell.putExtra(ShellActivity.EXTRA_NETWORK, networkId);
         shell.putExtra(ShellActivity.EXTRA_NAME, node.name);
+        shell.putExtra(ShellActivity.EXTRA_MODE, mode);
         startActivity(shell);
     }
 
@@ -280,6 +293,23 @@ public class NetworkActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    /** 远程操作展开后的大按钮：描边胶囊；禁用态灰边灰字。 */
+    TextView actionPill(String text, boolean disabled) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setTextColor(disabled ? Ui.FAINT : Ui.ACCENT);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0x00000000);
+        g.setStroke(dp(1), disabled ? Ui.EDGE : Ui.ACCENT);
+        g.setCornerRadius(dp(8));
+        b.setBackground(g);
+        b.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return b;
+    }
+
     /** 本机名 v2507a@mobile 显示为 v2507a（手机）。 */
     static String localLabel(String full) {
         if (full == null || full.isEmpty()) return "—";
@@ -353,31 +383,97 @@ public class NetworkActivity extends Activity {
             goLp.leftMargin = dp(10);
             go.setLayoutParams(goLp);
             top.addView(go);
-            left.addView(top);
 
-            left.addView(Ui.keyRow(NetworkActivity.this, "HOST", node.shortName(), Ui.TEXT));
-            left.addView(Ui.keyRow(NetworkActivity.this, "ADDRESS", node.vip, Ui.TEXT));
-            left.addView(Ui.keyRow(NetworkActivity.this, "RTT",
-                    node.latency >= 0 ? node.latency + " ms" : "—", Ui.TEXT));
-            row.addView(left, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            // 更多按钮叠加在右下角，不占顶部行宽度；固定见方贴底，不被拉伸。
-            FrameLayout.LayoutParams moreLp = new FrameLayout.LayoutParams(
-                    dp(44), dp(44), Gravity.BOTTOM | Gravity.RIGHT);
-            row.addView(Ui.moreButton(NetworkActivity.this, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    askNode(node);
-                }
-            }), moreLp);
-
-            row.setOnClickListener(new View.OnClickListener() {
+            // 进入会话的热区只覆盖标题行（名称/类型 tag/进入）与三个属性字段行；
+            // 操作文案行、展开按钮行各自有独立行为，不挂进入会话。
+            View.OnClickListener enter = new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     open(node);
                 }
+            };
+            top.setOnClickListener(enter);
+            left.addView(top);
+
+            LinearLayout hostRow = Ui.keyRow(NetworkActivity.this, "HOST", node.shortName(), Ui.TEXT);
+            hostRow.setOnClickListener(enter);
+            left.addView(hostRow);
+            LinearLayout addrRow = Ui.keyRow(NetworkActivity.this, "ADDRESS", node.vip, Ui.TEXT);
+            addrRow.setOnClickListener(enter);
+            left.addView(addrRow);
+            LinearLayout rttRow = Ui.keyRow(NetworkActivity.this, "RTT",
+                    node.latency >= 0 ? node.latency + " ms" : "—", Ui.TEXT);
+            rttRow.setOnClickListener(enter);
+            left.addView(rttRow);
+
+            boolean open = expanded.contains(node.vip);
+            LinearLayout crumb = new LinearLayout(NetworkActivity.this);
+            crumb.setOrientation(LinearLayout.HORIZONTAL);
+            crumb.setGravity(Gravity.BOTTOM);
+            crumb.setPadding(0, dp(6), 0, dp(6));
+            TextView crumbText = Ui.body(NetworkActivity.this,
+                    open ? "操作  ▴" : "操作  ›", Ui.SUB);
+            crumbText.setTextSize(13);
+            crumb.addView(crumbText);
+            // ⋮ 跟文案行同行居中，不随展开按钮行下沉。
+            crumb.addView(new View(NetworkActivity.this),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView more = new TextView(NetworkActivity.this);
+            more.setText("⋮");
+            more.setTextSize(20);
+            more.setTextColor(Ui.FAINT);
+            more.setSingleLine();
+            more.setGravity(Gravity.BOTTOM | Gravity.RIGHT);
+            more.setPadding(dp(8), 0, dp(4), 0);
+            more.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    askNode(node);
+                }
             });
+            LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            moreLp.gravity = Gravity.BOTTOM;
+            crumb.addView(more, moreLp);
+            crumb.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (expanded.contains(node.vip)) expanded.remove(node.vip);
+                    else expanded.add(node.vip);
+                    ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
+                }
+            });
+            left.addView(crumb);
+
+            LinearLayout actions = new LinearLayout(NetworkActivity.this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setVisibility(open ? View.VISIBLE : View.GONE);
+            LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            actLp.topMargin = dp(4);
+            actions.setLayoutParams(actLp);
+            TextView watch = actionPill("观看桌面", false);
+            watch.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    open(node, "watch");
+                }
+            });
+            TextView access = actionPill("访问文件", false);
+            access.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    open(node, "files");
+                }
+            });
+            actions.addView(watch, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            LinearLayout.LayoutParams accLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            accLp.leftMargin = dp(8);
+            actions.addView(access, accLp);
+            left.addView(actions);
+
+            row.addView(left, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return row;
         }
     }

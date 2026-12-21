@@ -1,0 +1,1033 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>访问文件</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  :root {
+    --bg: #F4F6F7;
+    --bg-2: #FFFFFF;
+    --bg-3: #E9EDF0;
+    --line: #C4CED5;
+    --edge: #B6C1C9;
+    --text: #222A30;
+    --sub: #55636C;
+    --faint: #8A969E;
+    --accent: #35689B;
+    --ok: #2E7D5B;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui; overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  #bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; }
+  #exit { border: 0; background: transparent; color: var(--sub); font-size: 15px; padding: 6px 8px; }
+  #title { flex: 1; min-width: 0; color: var(--text); font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #tag { flex: none; padding: 1px 8px; border-radius: 6px; background: rgba(0,0,0,.06); color: var(--sub); font-size: 12px; }
+  #tools { display: flex; align-items: center; gap: 6px; padding: 4px 10px 8px; flex: none; }
+  .navGroup { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+  .navGroup button { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--text); padding: 0; }
+  .navGroup button:active { background: var(--bg-3); }
+  .navGroup button:disabled { opacity: .35; cursor: default; }
+  .navGroup svg { width: 15px; height: 15px; }
+  .drivePicker { flex: none; width: 44px; height: 26px; margin-left: 6px; padding: 0 4px; border: .5px solid var(--edge); border-radius: 6px; background: var(--bg-2); color: var(--text); font-size: 12px; }
+  #crumb { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--sub); font-size: 13px; scrollbar-width: none; }
+  #crumb::-webkit-scrollbar { display: none; }
+  .crumb-sep { color: var(--faint); margin: 0 1px; }
+  .crumb-item { border: 0; background: transparent; color: var(--sub); font-size: 13px; padding: 2px 2px; cursor: pointer; }
+  .crumb-item.current { color: var(--text); font-weight: 600; cursor: default; }
+  #copy { border: 0; background: transparent; color: var(--sub); font-size: 14px; padding: 6px 8px; flex: none; }
+  #copy.copied { color: var(--ok); }
+  #refresh { border: 0; background: transparent; color: var(--sub); font-size: 13px; padding: 6px 8px; }
+  #list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: .5px solid var(--line); background: var(--bg-2); }
+  .row:active { background: var(--bg-3); }
+  .glyph { flex: none; width: 18px; text-align: center; color: var(--sub); }
+  .meta { flex: 1; min-width: 0; }
+  .name { display: block; color: var(--text); font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sub { display: block; color: var(--faint); font-size: 12px; margin-top: 1px; }
+  .empty, .notice { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--sub); text-align: center; }
+  .notice .t { color: var(--text); font-size: 13px; }
+  .notice .d { font-size: 12px; color: var(--faint); }
+  #preview { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; }
+  #preview.on { display: flex; }
+  #previewBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; background: var(--bg); }
+  #previewBack { border: 0; background: transparent; color: var(--sub); font-size: 15px; padding: 6px 8px; }
+  #previewName { flex: 1; min-width: 0; color: var(--text); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #previewImg { flex: 1; width: 100%; object-fit: contain; }
+  #previewBody { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; color: var(--sub); font-size: 13px; }
+
+  #pdf { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 20; }
+  #pdf.on { display: flex; }
+  #pdfBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; }
+  #pdfBack { border: 0; background: transparent; color: var(--sub); font-size: 15px; padding: 6px 8px; }
+  #pdfName { flex: 1; min-width: 0; color: var(--text); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #pdfPage { color: var(--sub); font-size: 12px; flex: none; }
+  #pdfTools { display: flex; align-items: center; gap: 4px; padding: 4px 10px 8px; flex: none; }
+  .pdfTool { border: .5px solid var(--edge); background: var(--bg-2); color: var(--text); border-radius: 8px; min-width: 32px; height: 30px; font-size: 13px; }
+  .pdfTool:active { background: var(--bg-3); }
+  #pdfZoom { min-width: 48px; text-align: center; color: var(--sub); font-size: 12px; }
+  #pdfTools .spacer { flex: 1; }
+  #pdfScroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #pdfPages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 8px 24px; }
+  #pdfPages canvas { background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); max-width: 100%; }
+  #pdfNotice { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--sub); font-size: 13px; text-align: center; }
+
+  #text { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 15; }
+  #text.on { display: flex; }
+  #textBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none; }
+  #textBack { border: 0; background: transparent; color: var(--sub); font-size: 15px; padding: 6px 8px; }
+  #textName { flex: 1; min-width: 0; color: var(--text); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #textKind { flex: none; padding: 1px 8px; border-radius: 6px; background: rgba(0,0,0,.06); color: var(--sub); font-size: 12px; }
+  #textBody { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .text-pre { margin: 0; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+  .text-trunc { padding: 8px 14px; color: var(--sub); font-size: 12px; }
+  #csvWrap { padding: 8px; overflow-x: auto; }
+  #csvTable { border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; min-width: 100%; }
+  #csvTable th, #csvTable td { border: .5px solid var(--line); padding: 5px 8px; white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+  #csvTable th { background: var(--bg-3); color: var(--sub); position: sticky; top: 0; }
+  #csvTable td.rowhead { color: var(--faint); text-align: right; }
+  .textHtml { flex: 1; width: 100%; border: 0; background: #fff; }
+  .mediaVideo { width: 100%; max-height: 70vh; background: #000; }
+  #textBody audio { width: 100%; margin: 12px 0; }
+  .mediaDown { margin: 12px 14px; padding: 8px 12px; background: var(--bg-2); color: var(--text); border: 1px solid var(--edge); border-radius: 8px; }
+  .excelTabs { display: flex; gap: 6px; padding: 8px; overflow-x: auto; border-top: .5px solid var(--line); }
+  .excelTab { flex: 0 0 auto; padding: 6px 10px; background: var(--bg-2); color: var(--sub); border: .5px solid var(--line); border-radius: 6px; font-size: 12px; white-space: nowrap; }
+  .excelTab.on { background: var(--bg-3); color: var(--text); border-color: var(--edge); }
+  .csvFoot { align-self: center; margin-left: auto; color: var(--faint); font-size: 11px; white-space: nowrap; }
+  #mdBody { padding: 12px 14px; font-size: 14px; line-height: 1.7; color: var(--text); }
+  #mdBody h1, #mdBody h2, #mdBody h3 { margin: 12px 0 6px; }
+  #mdBody p { margin: 6px 0; }
+  #mdBody ul, #mdBody ol { margin: 6px 0; padding-left: 22px; }
+  #mdBody code { background: rgba(0,0,0,.10); border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  #mdBody pre { background: var(--bg-3); border-radius: 8px; padding: 10px; overflow-x: auto; }
+  #mdBody pre code { background: transparent; padding: 0; }
+  #mdBody table { border-collapse: collapse; margin: 8px 0; }
+  #mdBody th, #mdBody td { border: .5px solid var(--line); padding: 5px 8px; }
+  #mdBody img { max-width: 100%; }
+  #mdBody a { color: var(--accent); }
+  #mdBody em { font-style: italic; }
+  #mdBody strong { font-weight: 600; }
+  #mdBody blockquote { margin: 8px 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--edge); color: var(--sub); }
+  #mdBody blockquote p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bar">
+    <button id="exit" type="button">‹ 退出</button>
+    <span id="title"></span>
+    <span id="tag"></span>
+  </div>
+  <div id="tools">
+    <div class="navGroup">
+      <button id="back" type="button" title="后退" aria-label="后退"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8H2.4"/><path d="M7.4 3L2.4 8l5 5"/></svg></button>
+      <button id="forward" type="button" title="前进" aria-label="前进"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h11.6"/><path d="M8.6 3l5 5-5 5"/></svg></button>
+      <button id="up" type="button" title="上一级" aria-label="上一级"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 14V2.4"/><path d="M3 7.4L8 2.4l5 5"/></svg></button>
+      <button id="home" type="button" title="回到工作目录" aria-label="回到工作目录"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 7.4L8 2.8l5.4 4.6"/><path d="M4.2 6.6v6.6h2.9v-3.6h1.8v3.6h2.9v-6.6"/></svg></button>
+    </div>
+    <select id="drivePicker" class="drivePicker" title="选择盘符" hidden></select>
+    <div id="crumb"></div>
+    <button id="copy" type="button" title="复制绝对路径" aria-label="复制绝对路径">⧉</button>
+    <button id="refresh" type="button">刷新</button>
+  </div>
+  <div id="list"></div>
+  <div id="notice" class="notice" hidden><div class="t" id="noticeTitle"></div><div class="d" id="noticeDetail"></div></div>
+</div>
+
+<div id="preview">
+  <div id="previewBar">
+    <button id="previewBack" type="button">‹ 返回</button>
+    <span id="previewName"></span>
+  </div>
+  <img id="previewImg" alt="" hidden>
+  <div id="previewBody" hidden>无法预览此类型文件</div>
+</div>
+
+<div id="text">
+  <div id="textBar">
+    <button id="textBack" type="button">‹ 返回</button>
+    <span id="textName"></span>
+    <span id="textKind"></span>
+  </div>
+  <div id="textBody"></div>
+</div>
+
+<div id="pdf">
+  <div id="pdfBar">
+    <button id="pdfBack" type="button">‹ 返回</button>
+    <span id="pdfName"></span>
+    <span id="pdfPage"></span>
+  </div>
+  <div id="pdfTools">
+    <button class="pdfTool" id="pdfPrev" type="button" title="上一页">‹</button>
+    <button class="pdfTool" id="pdfNext" type="button" title="下一页">›</button>
+    <button class="pdfTool" id="pdfOut" type="button" title="缩小">−</button>
+    <span id="pdfZoom">—</span>
+    <button class="pdfTool" id="pdfIn" type="button" title="放大">+</button>
+    <button class="pdfTool" id="pdfFit" type="button" title="适应宽度">⇔</button>
+    <button class="pdfTool" id="pdfRotate" type="button" title="旋转 90°">⟳</button>
+    <span class="spacer"></span>
+    <button class="pdfTool" id="pdfDown" type="button" title="下载">⤓</button>
+  </div>
+  <div id="pdfScroll"><div id="pdfPages"></div></div>
+  <div id="pdfNotice" hidden><div id="pdfNoticeText"></div></div>
+</div>
+
+<script>
+(function () {
+  var q = new URLSearchParams(location.search)
+  var DISPLAY = q.get('display') || q.get('name') || ''
+  var titleEl = document.getElementById('title')
+  if (DISPLAY) titleEl.textContent = DISPLAY
+
+  var listEl = document.getElementById('list')
+  var crumbEl = document.getElementById('crumb')
+  var noticeEl = document.getElementById('notice')
+  var noticeTitle = document.getElementById('noticeTitle')
+  var noticeDetail = document.getElementById('noticeDetail')
+  var current = '/'
+  var currentParent = ''
+  var home = ''
+  var platform = ''
+  var access = 'workspace'
+  var driveRoots = []
+  var history = []
+  var historyAt = -1
+  var loading = false
+
+  var IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg']
+  var PDF_EXT = ['pdf']
+  var CSV_EXT = ['csv', 'tsv']
+  var HTML_EXT = ['html', 'htm']
+  var MD_EXT = ['md', 'markdown']
+  var VIDEO_EXT = ['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv', 'avi']
+  var AUDIO_EXT = ['mp3', 'wav', 'm4a', 'flac', 'ogg', 'oga', 'aac', 'opus']
+  var EXCEL_EXT = ['xlsx', 'xls']
+  var OFFICE_EXT = ['doc', 'docx', 'ppt', 'pptx']
+  var TEXT_EXT = ['txt', 'text', 'log', 'json', 'jsonc', 'jsonl', 'ndjson', 'js', 'mjs', 'cjs', 'ts', 'mts', 'cts', 'tsx', 'jsx', 'css', 'scss', 'less', 'xml', 'svgz', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'properties', 'gitignore', 'py', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'php', 'rb', 'lua', 'pl', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'gradle', 'dockerfile', 'makefile', 'lock', 'srt', 'vtt', 'diff', 'patch', 'tex', 'rtf']
+
+  document.getElementById('exit').addEventListener('click', function () {
+    if (window.AppBridge && typeof AppBridge.exit === 'function') AppBridge.exit()
+  })
+  var backEl = document.getElementById('back')
+  var forwardEl = document.getElementById('forward')
+  var upEl = document.getElementById('up')
+  var homeEl = document.getElementById('home')
+  var drivePickerEl = document.getElementById('drivePicker')
+  var tagEl = document.getElementById('tag')
+
+  function renderTag() {
+    tagEl.textContent = access === 'readonly' ? '仅可查看'
+      : access === 'full' ? '完全权限' : '工作区内'
+  }
+  function renderNav() {
+    backEl.disabled = !(historyAt > 0)
+    forwardEl.disabled = !(historyAt >= 0 && historyAt < history.length - 1)
+    var atHome = home !== '' && current === home
+    var atDriveRoot = /^[A-Za-z]:\/?$/.test(current)
+    // 工作区内不能跳出访问根：非完全权限到工作目录就禁用上级；完全权限可一路往上，盘符根为止。
+    var canUp = currentParent !== '' && (access === 'full' ? !atDriveRoot : !atHome)
+    upEl.disabled = !canUp
+    homeEl.disabled = home === '' || atHome
+    renderDrivePicker()
+  }
+  backEl.addEventListener('click', function () { goHistory(historyAt - 1) })
+  forwardEl.addEventListener('click', function () { goHistory(historyAt + 1) })
+  upEl.addEventListener('click', goUp)
+  homeEl.addEventListener('click', goHome)
+
+  function showDrivePicker() {
+    return String(platform).indexOf('win') === 0 && access === 'full' && driveRoots.length > 0
+  }
+  function driveHere() {
+    var here = ''
+    var cur = current.replace(/\\/g, '/')
+    driveRoots.forEach(function (root) {
+      var p = String(root.path || '').replace(/\\/g, '/')
+      if (p && cur.indexOf(p) === 0 && p.length > here.length) here = root.path
+    })
+    return here
+  }
+  function renderDrivePicker() {
+    var show = showDrivePicker()
+    drivePickerEl.hidden = !show
+    if (!show) return
+    drivePickerEl.innerHTML = ''
+    var here = driveHere()
+    driveRoots.forEach(function (root) {
+      var opt = document.createElement('option')
+      opt.value = root.path
+      opt.textContent = root.label || root.path
+      if (root.path === here) opt.selected = true
+      drivePickerEl.appendChild(opt)
+    })
+  }
+  drivePickerEl.addEventListener('change', function () {
+    var v = drivePickerEl.value
+    if (v) load(v)
+  })
+  document.getElementById('refresh').addEventListener('click', function () { load(current) })
+
+  var copyEl = document.getElementById('copy')
+  var copyTimer = null
+  function fallbackCopy(value) {
+    var area = document.createElement('textarea')
+    area.value = value
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
+  function copyText(value) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).catch(function () { fallbackCopy(value) })
+    } else {
+      fallbackCopy(value)
+    }
+  }
+  copyEl.addEventListener('click', function () {
+    copyText(current)
+    copyEl.textContent = '✓'
+    copyEl.classList.add('copied')
+    if (copyTimer) clearTimeout(copyTimer)
+    copyTimer = setTimeout(function () {
+      copyEl.textContent = '⧉'
+      copyEl.classList.remove('copied')
+    }, 1400)
+  })
+  document.getElementById('previewBack').addEventListener('click', closePreview)
+  document.getElementById('textBack').addEventListener('click', closeText)
+
+  function ext(name) {
+    var at = name.lastIndexOf('.')
+    return at < 0 ? '' : name.slice(at + 1).toLowerCase()
+  }
+
+  function previewKind(name) {
+    var x = ext(name)
+    if (IMAGE_EXT.indexOf(x) >= 0) return 'image'
+    if (PDF_EXT.indexOf(x) >= 0) return 'pdf'
+    if (CSV_EXT.indexOf(x) >= 0) return 'csv'
+    if (HTML_EXT.indexOf(x) >= 0) return 'html'
+    if (MD_EXT.indexOf(x) >= 0) return 'markdown'
+    if (VIDEO_EXT.indexOf(x) >= 0) return 'video'
+    if (AUDIO_EXT.indexOf(x) >= 0) return 'audio'
+    if (EXCEL_EXT.indexOf(x) >= 0) return 'excel'
+    if (OFFICE_EXT.indexOf(x) >= 0) return 'office'
+    if (TEXT_EXT.indexOf(x) >= 0) return 'text'
+    return 'binary'
+  }
+  function kindLabel(kind) {
+    if (kind === 'csv') return 'CSV'
+    if (kind === 'html') return 'HTML'
+    if (kind === 'markdown') return 'Markdown'
+    if (kind === 'video') return '视频'
+    if (kind === 'audio') return '音频'
+    if (kind === 'excel') return '表格'
+    if (kind === 'office') return 'Office'
+    if (kind === 'text') return '文本'
+    return kind
+  }
+
+  function formatBytes(bytes) {
+    var v = Number(bytes) || 0
+    if (v <= 0) return ''
+    var units = ['B', 'KB', 'MB', 'GB', 'TB']; var at = 0; var left = v
+    while (left >= 1024 && at < units.length - 1) { left /= 1024; at++ }
+    return at === 0 ? Math.round(left) + ' B' : (left >= 100 ? Math.round(left) : left.toFixed(1)) + ' ' + units[at]
+  }
+  function formatTime(ms) {
+    var t = Number(ms) || 0
+    if (t <= 0) return ''
+    var d = new Date(t); var pad = function (x) { return String(x).padStart(2, '0') }
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+  }
+
+  function showNotice(title, detail) {
+    noticeTitle.textContent = title || ''
+    noticeDetail.textContent = detail || ''
+    noticeEl.hidden = false
+    listEl.innerHTML = ''
+  }
+  function hideNotice() { noticeEl.hidden = true }
+
+  function normalizeP(p) { return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '') }
+
+  /**
+   * 面包屑层级栈，口径对齐桌面：
+   * 完全权限按绝对路径分段（盘符 + 各层）；其余权限档以工作目录为根，只露工作目录起的相对层级，
+   * 不把外面的绝对路径前缀显示出来。
+   */
+  function crumbStack() {
+    var cur = normalizeP(current)
+    if (access === 'full') {
+      var parts = cur.split('/').filter(Boolean)
+      var abs = []; var t = ''
+      parts.forEach(function (part, i) {
+        t = i === 0 ? part : t + '/' + part
+        var target = /^[A-Za-z]:$/.test(part) ? part + '/' : t
+        abs.push({ label: part, target: target })
+      })
+      return abs
+    }
+    var hm = normalizeP(home)
+    if (hm && (cur === hm || cur.indexOf(hm + '/') === 0)) {
+      var homeParts = hm.split('/').filter(Boolean)
+      var items = [{ label: homeParts[homeParts.length - 1] || '/', target: hm }]
+      var rel = cur.slice(hm.length).split('/').filter(Boolean)
+      var rt = hm
+      rel.forEach(function (part) { rt = rt + '/' + part; items.push({ label: part, target: rt }) })
+      return items
+    }
+    var fallback = cur.split('/').filter(Boolean)
+    return [{ label: fallback[fallback.length - 1] || '/', target: cur || '/' }]
+  }
+
+  function renderCrumb() {
+    crumbEl.innerHTML = ''
+    var items = crumbStack()
+    if (items.length === 0) { crumbEl.textContent = '/'; return }
+    items.forEach(function (item, i) {
+      var isLast = i === items.length - 1
+      if (i > 0) {
+        var sep = document.createElement('span')
+        sep.className = 'crumb-sep'
+        sep.textContent = ' / '
+        crumbEl.appendChild(sep)
+      }
+      var el = document.createElement('button')
+      el.type = 'button'
+      el.className = 'crumb-item' + (isLast ? ' current' : '')
+      el.textContent = item.label
+      el.title = item.target
+      if (!isLast) el.addEventListener('click', function () { load(item.target) })
+      crumbEl.appendChild(el)
+    })
+  }
+
+  function rowItem(item) {
+    var row = document.createElement('div')
+    row.className = 'row'
+    var glyph = document.createElement('span')
+    glyph.className = 'glyph'
+    glyph.textContent = item.directory ? '▸' : '·'
+    var meta = document.createElement('div')
+    meta.className = 'meta'
+    var name = document.createElement('span')
+    name.className = 'name'
+    name.textContent = item.name
+    var sub = document.createElement('span')
+    sub.className = 'sub'
+    var bits = []
+    if (!item.directory) { var size = formatBytes(item.size); if (size) bits.push(size) }
+    var time = formatTime(item.mtime); if (time) bits.push(time)
+    sub.textContent = bits.join(' · ')
+    meta.appendChild(name); meta.appendChild(sub)
+    row.appendChild(glyph); row.appendChild(meta)
+    row.addEventListener('click', function () {
+      if (item.directory) { load(item.path); return }
+      var kind = previewKind(item.name)
+      if (kind === 'image') openPreview(item)
+      else if (kind === 'pdf') openPdf(item)
+      else if (kind === 'video' || kind === 'audio') openMedia(item)
+      else if (kind === 'excel') openExcel(item)
+      else if (kind === 'office') openOffice(item)
+      else if (kind !== 'binary') openText(item)
+      else openRaw(item)
+    })
+    return row
+  }
+
+  async function load(path, at) {
+    if (loading) return
+    loading = true
+    hideNotice()
+    try {
+      var res = await fetch('/fm/list?path=' + encodeURIComponent(path))
+      if (!res.ok) { var e = await res.json().catch(function () { return {} }); throw new Error(e.error || ('对端返回 ' + res.status)) }
+      var body = await res.json()
+      current = body.path || path
+      currentParent = body.parent || ''
+      if (typeof at === 'number') {
+        historyAt = at
+      } else if (history.length === 0 || historyAt < 0 || current !== history[historyAt]) {
+        history = history.slice(0, historyAt + 1).concat(current)
+        historyAt = history.length - 1
+      }
+      renderCrumb()
+      renderNav()
+      listEl.innerHTML = ''
+      var entries = body.entries || []
+      if (entries.length === 0) {
+        var empty = document.createElement('div')
+        empty.className = 'empty'; empty.textContent = '这个目录是空的。'
+        listEl.appendChild(empty)
+      } else {
+        entries.forEach(function (item) { listEl.appendChild(rowItem(item)) })
+      }
+    } catch (err) {
+      showNotice('连不上这个目录', String(err.message || err))
+    } finally { loading = false }
+  }
+
+  function goHistory(at) {
+    if (at === historyAt || at < 0 || at >= history.length) return
+    load(history[at], at)
+  }
+
+  function goUp() {
+    if (current === '' || current === '/') return
+    if (access === 'full' && /^[A-Za-z]:\/?$/.test(current)) return
+    if (currentParent === '') return
+    load(currentParent)
+  }
+
+  function goHome() {
+    if (home === '' || current === home) return
+    load(home)
+  }
+
+  /** 拉对端根信息：权限档/平台/盘符/工作目录；失败兜底占位，不阻断浏览。 */
+  async function loadRoots() {
+    try {
+      var res = await fetch('/fm/roots')
+      if (!res.ok) return
+      var body = await res.json()
+      home = typeof body.home === 'string' ? body.home : ''
+      platform = typeof body.platform === 'string' ? body.platform : ''
+      access = body.access === 'readonly' || body.access === 'full' ? body.access : 'workspace'
+      driveRoots = Array.isArray(body.roots) ? body.roots : []
+      renderTag()
+    } catch (e) { /* 保留占位 */ }
+  }
+
+  function rawUrl(item) { return '/fm/raw?path=' + encodeURIComponent(item.path) }
+
+  function openPreview(item) {
+    var preview = document.getElementById('preview')
+    var img = document.getElementById('previewImg')
+    var body = document.getElementById('previewBody')
+    document.getElementById('previewName').textContent = item.name
+    preview.classList.add('on')
+    body.hidden = true
+    img.hidden = false
+    img.src = rawUrl(item)
+    img.onerror = function () { img.hidden = true; body.hidden = false; body.textContent = '图片加载失败' }
+  }
+  function closePreview() {
+    var preview = document.getElementById('preview')
+    var img = document.getElementById('previewImg')
+    preview.classList.remove('on')
+    img.removeAttribute('src'); img.hidden = true
+  }
+
+  function openRaw(item) {
+    // 非图片：浏览器直接走字节流链接，由 WebView 下载监听落盘。
+    window.location.href = rawUrl(item)
+  }
+
+  /* ---------- 纯文本预览：文本/代码等宽、CSV 表格、HTML sandbox、Markdown（marked + DOMPurify） ---------- */
+  var textEl = document.getElementById('text')
+  var textBody = document.getElementById('textBody')
+  var textName = document.getElementById('textName')
+  var textKind = document.getElementById('textKind')
+  var textAlive = false
+  var libsReady = null
+  var MAX_TEXT_LINES = 2000
+
+  function injectLib(src) {
+    var s = document.createElement('script')
+    s.textContent = src
+    document.head.appendChild(s)
+  }
+  function loadLibs() {
+    if (libsReady) return libsReady
+    libsReady = Promise.all([
+      fetch(assetUrl('lib/marked.umd.js')).then(function (r) { if (!r.ok) throw new Error('marked 缺失 ' + r.status); return r.text() }),
+      fetch(assetUrl('lib/purify.min.js')).then(function (r) { if (!r.ok) throw new Error('purify 缺失 ' + r.status); return r.text() })
+    ]).then(function (srcs) { injectLib(srcs[0]); injectLib(srcs[1]) })
+    return libsReady
+  }
+
+  var xlsxReady = null
+  function loadXlsx() {
+    if (xlsxReady) return xlsxReady
+    xlsxReady = fetch(assetUrl('lib/xlsx.full.min.js'))
+      .then(function (r) { if (!r.ok) throw new Error('xlsx 缺失 ' + r.status); return r.text() })
+      .then(function (src) { injectLib(src); if (!window.XLSX) throw new Error('SheetJS 未就绪') })
+    return xlsxReady
+  }
+
+  async function readPreviewText(item) {
+    var res = await fetch(rawUrl(item))
+    if (!res.ok) { var e = await res.json().catch(function () { return {} }); throw new Error(e.error || ('读取失败 ' + res.status)) }
+    var buf = await res.arrayBuffer()
+    var text = new TextDecoder('utf-8').decode(buf)
+    var truncated = false
+    var lines = text.split('\n')
+    if (lines.length > MAX_TEXT_LINES) { lines = lines.slice(0, MAX_TEXT_LINES); truncated = true }
+    return { text: lines.join('\n'), truncated: truncated }
+  }
+
+  var mediaEl = null
+
+  function closeMedia() {
+    if (mediaEl) {
+      try { mediaEl.pause() } catch (e) { }
+      mediaEl.removeAttribute('src')
+      try { mediaEl.load() } catch (e) { }
+      mediaEl = null
+    }
+  }
+
+  function closeText() {
+    textAlive = false
+    closeMedia()
+    textEl.classList.remove('on')
+    textBody.innerHTML = ''
+  }
+
+  function openMedia(item) {
+    var kind = previewKind(item.name)
+    closePreview(); closePdf(); closeText()
+    textAlive = true
+    textName.textContent = item.name
+    textKind.textContent = kindLabel(kind)
+    textBody.innerHTML = ''
+    var media = document.createElement(kind === 'video' ? 'video' : 'audio')
+    media.controls = true
+    media.preload = 'metadata'
+    if (kind === 'video') { media.setAttribute('playsinline', ''); media.className = 'mediaVideo' }
+    media.src = rawUrl(item)
+    media.onerror = function () {
+      closeMedia()
+      textBody.innerHTML = ''
+      var note = document.createElement('div')
+      note.className = 'text-trunc'
+      note.textContent = '无法播放，格式可能不受支持'
+      var dl = document.createElement('button')
+      dl.type = 'button'
+      dl.className = 'mediaDown'
+      dl.textContent = '下载后用系统播放器打开'
+      dl.addEventListener('click', function () { openRaw(item) })
+      textBody.appendChild(note); textBody.appendChild(dl)
+    }
+    mediaEl = media
+    textBody.appendChild(media)
+    textEl.classList.add('on')
+  }
+
+  var excelSheets = []
+  var excelActive = 0
+
+  function renderExcel() {
+    textBody.innerHTML = ''
+    var sheet = excelSheets[excelActive] || { name: '', rows: [] }
+    var shown = (sheet.rows || []).slice(0, 400)
+    renderGrid(shown)
+    var tabs = document.createElement('div')
+    tabs.className = 'excelTabs'
+    excelSheets.forEach(function (s, at) {
+      var b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'excelTab' + (at === excelActive ? ' on' : '')
+      b.textContent = s.name
+      b.addEventListener('click', function () { excelActive = at; renderExcel() })
+      tabs.appendChild(b)
+    })
+    var foot = document.createElement('span')
+    foot.className = 'csvFoot'
+    foot.textContent = shown.length + ' 行'
+    tabs.appendChild(foot)
+    textBody.appendChild(tabs)
+  }
+
+  async function openExcel(item) {
+    closePreview(); closePdf(); closeText()
+    textAlive = true
+    textName.textContent = item.name
+    textKind.textContent = kindLabel('excel')
+    textBody.innerHTML = '<div class="text-pre">正在装载表格…</div>'
+    textEl.classList.add('on')
+    try {
+      var res = await fetch(rawUrl(item))
+      if (!res.ok) { var e = await res.json().catch(function () { return {} }); throw new Error(e.error || ('读取失败 ' + res.status)) }
+      var buf = await res.arrayBuffer()
+      await loadXlsx()
+      if (!textAlive) return
+      var book = window.XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true })
+      excelSheets = (book.SheetNames || []).map(function (name) {
+        var ws = book.Sheets[name] || {}
+        var rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false })
+        return { name: name, rows: rows }
+      })
+      excelActive = 0
+      if (!excelSheets.length) throw new Error('表格里没有工作表')
+      renderExcel()
+    } catch (err) {
+      if (!textAlive) return
+      textBody.innerHTML = ''
+      var note = document.createElement('div')
+      note.className = 'text-trunc'
+      note.textContent = '无法打开表格：' + (err && err.message ? err.message : err)
+      var dl = document.createElement('button')
+      dl.type = 'button'
+      dl.className = 'mediaDown'
+      dl.textContent = '下载后用表格软件打开'
+      dl.addEventListener('click', function () { openRaw(item) })
+      textBody.appendChild(note); textBody.appendChild(dl)
+    }
+  }
+
+  async function openText(item) {
+    var kind = previewKind(item.name)
+    if (kind === 'binary') { openRaw(item); return }
+    textAlive = true
+    textName.textContent = item.name
+    textKind.textContent = kindLabel(kind)
+    textBody.innerHTML = '<div class="text-pre">正在读取…</div>'
+    textEl.classList.add('on')
+    try {
+      var data = await readPreviewText(item)
+      if (!textAlive) return
+      renderText(kind, item, data)
+    } catch (err) {
+      if (!textAlive) return
+      textBody.innerHTML = ''
+      var note = document.createElement('div')
+      note.className = 'text-trunc'
+      note.textContent = '打开失败：' + (err && err.message ? err.message : err)
+      textBody.appendChild(note)
+    }
+  }
+
+  function parseCsvRows(text, sep) {
+    var rows = [], row = [], field = '', quoted = false
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i]
+      if (quoted) {
+        if (ch === '"' && text[i + 1] === '"') { field += '"'; i++ }
+        else if (ch === '"') { quoted = false }
+        else { field += ch }
+        continue
+      }
+      if (ch === '"') { quoted = true; continue }
+      if (ch === sep) { row.push(field); field = ''; continue }
+      if (ch === '\r') continue
+      if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; continue }
+      field += ch
+    }
+    if (field !== '' || row.length > 0) { row.push(field); rows.push(row) }
+    return rows
+  }
+  function columnName(index) {
+    var value = index, name = ''
+    do { name = String.fromCharCode(65 + (value % 26)) + name; value = Math.floor(value / 26) - 1 } while (value >= 0)
+    return name
+  }
+
+  function renderGrid(rows) {
+    var cols = rows.reduce(function (w, r) { return Math.max(w, r.length) }, 1)
+    var wrap = document.createElement('div')
+    wrap.id = 'csvWrap'
+    var table = document.createElement('table')
+    table.id = 'csvTable'
+    var head = document.createElement('thead')
+    var htr = document.createElement('tr')
+    htr.appendChild(document.createElement('th'))
+    for (var c = 0; c < cols; c++) { var th = document.createElement('th'); th.textContent = columnName(c); htr.appendChild(th) }
+    head.appendChild(htr); table.appendChild(head)
+    var tbody = document.createElement('tbody')
+    rows.forEach(function (r, ri) {
+      var tr = document.createElement('tr')
+      var rh = document.createElement('td'); rh.className = 'rowhead'; rh.textContent = String(ri + 1); tr.appendChild(rh)
+      for (var c2 = 0; c2 < cols; c2++) { var td = document.createElement('td'); td.textContent = r[c2] == null ? '' : String(r[c2]); tr.appendChild(td) }
+      tbody.appendChild(tr)
+    })
+    table.appendChild(tbody); wrap.appendChild(table); textBody.appendChild(wrap)
+  }
+
+  function renderText(kind, item, data) {
+    textBody.innerHTML = ''
+    if (kind === 'csv') {
+      renderGrid(parseCsvRows(data.text, ext(item.name) === 'tsv' ? '\t' : ',').slice(0, 200))
+      return
+    }
+    if (kind === 'html') {
+      var frame = document.createElement('iframe')
+      frame.className = 'textHtml'
+      frame.sandbox = 'allow-scripts allow-popups allow-forms'
+      frame.srcdoc = data.text
+      textBody.appendChild(frame)
+      return
+    }
+    if (kind === 'markdown') {
+      var loading = document.createElement('div')
+      loading.className = 'text-pre'; loading.textContent = '正在解析…'
+      textBody.appendChild(loading)
+      loadLibs().then(function () {
+        if (!textAlive) return
+        var html = window.DOMPurify.sanitize(window.marked.parse(data.text))
+        var md = document.createElement('div')
+        md.id = 'mdBody'
+        md.innerHTML = html
+        textBody.innerHTML = ''
+        textBody.appendChild(md)
+      }).catch(function () {
+        if (!textAlive) return
+        textBody.innerHTML = ''
+        var note = document.createElement('div')
+        note.className = 'text-trunc'; note.textContent = 'Markdown 解析失败'
+        textBody.appendChild(note)
+      })
+      return
+    }
+    var pre = document.createElement('pre')
+    pre.className = 'text-pre'
+    pre.textContent = data.text
+    textBody.appendChild(pre)
+    if (data.truncated) {
+      var note = document.createElement('div')
+      note.className = 'text-trunc'; note.textContent = '内容较大，已截断显示'
+      textBody.appendChild(note)
+    }
+  }
+
+  /* ---------- PDF 预览（pdfjs，引擎/worker/编码表/字体/wasm 经本地桥 assets 提供） ---------- */
+  var pdfEl = document.getElementById('pdf')
+  var pdfName = document.getElementById('pdfName')
+  var pdfPage = document.getElementById('pdfPage')
+  var pdfZoomEl = document.getElementById('pdfZoom')
+  var pdfScroll = document.getElementById('pdfScroll')
+  var pdfPages = document.getElementById('pdfPages')
+  var pdfNotice = document.getElementById('pdfNotice')
+  var pdfNoticeText = document.getElementById('pdfNoticeText')
+
+  var pdfLibCache = null
+  var pdfWorker = null
+  var pdfWorkerUrl = null
+  var pdfTask = null
+  var pdfDoc = null
+  var pdfZoom = null
+  var pdfRotation = 0
+  var pdfAlive = false
+  var pdfCurrent = null
+
+  function assetUrl(name) { return '/asset?name=' + encodeURIComponent(name) }
+
+  async function loadPdfLib() {
+    if (pdfLibCache) return pdfLibCache
+    var res = await fetch(assetUrl('pdf.min.mjs'))
+    if (!res.ok) throw new Error('pdfjs 主库缺失 ' + res.status)
+    var source = await res.text()
+    var url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+    try {
+      var loaded = await import(url)
+      var lib = typeof loaded.getDocument === 'function' ? loaded : loaded.default
+      if (typeof lib.getDocument !== 'function' || typeof lib.PDFWorker.create !== 'function') {
+        throw new Error('pdfjs 模块不可用')
+      }
+      pdfLibCache = lib
+      return lib
+    } finally { URL.revokeObjectURL(url) }
+  }
+
+  async function startPdfWorker() {
+    var res = await fetch(assetUrl('pdf.worker.min.mjs'))
+    if (!res.ok) throw new Error('pdfjs worker 缺失 ' + res.status)
+    var source = await res.text()
+    source = source.replaceAll('import.meta.url', '"about:blank"').replace(/export\s*\{[^}]*\}\s*;?\s*$/, '')
+    var url = URL.createObjectURL(new Blob([source, '\nself.postMessage({type:"rp-pdf-ready"});\n'], { type: 'text/javascript' }))
+    var worker = new Worker(url)
+    await new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { cleanup(); reject(new Error('worker 启动超时')) }, 15000)
+      function cleanup() { clearTimeout(timer); worker.removeEventListener('message', onMsg); worker.removeEventListener('error', onErr) }
+      function onMsg(e) { if (e.data && e.data.type === 'rp-pdf-ready') { cleanup(); resolve() } }
+      function onErr() { cleanup(); reject(new Error('worker 启动失败')) }
+      worker.addEventListener('message', onMsg)
+      worker.addEventListener('error', onErr)
+    })
+    return { worker: worker, url: url }
+  }
+
+  function makeBinaryFactory() {
+    return class PdfBinaryData {
+      async fetch(opts) {
+        var kind = opts.kind, filename = opts.filename
+        var dir = kind === 'cMapUrl' ? 'pdfjs/cmaps/' : kind === 'standardFontDataUrl' ? 'pdfjs/standard_fonts/' : 'pdfjs/wasm/'
+        var r = await fetch(assetUrl(dir + filename))
+        if (!r.ok) throw new Error('pdfjs 资源缺失 ' + kind + '/' + filename)
+        return new Uint8Array(await r.arrayBuffer())
+      }
+    }
+  }
+
+  function showPdfNotice(text) {
+    if (text === '') { pdfNotice.hidden = true; return }
+    pdfNoticeText.textContent = text
+    pdfNotice.hidden = false
+  }
+
+  async function fitWidth() {
+    if (!pdfDoc) return
+    var first = await pdfDoc.getPage(1)
+    var base = first.getViewport({ scale: 1, rotation: pdfRotation })
+    var avail = (pdfScroll.clientWidth || 360) - 24
+    pdfZoom = Math.max(20, Math.round((avail / base.width) * 100))
+    pdfZoomEl.textContent = pdfZoom + '%'
+  }
+
+  async function renderPages() {
+    if (!pdfDoc || pdfZoom == null) return
+    pdfPages.innerHTML = ''
+    var device = window.devicePixelRatio || 1
+    for (var i = 1; i <= pdfDoc.numPages; i++) {
+      if (!pdfAlive) return
+      var page = await pdfDoc.getPage(i)
+      var viewport = page.getViewport({ scale: pdfZoom / 100, rotation: pdfRotation })
+      var canvas = document.createElement('canvas')
+      canvas.width = Math.floor(viewport.width * device)
+      canvas.height = Math.floor(viewport.height * device)
+      canvas.style.width = viewport.width + 'px'
+      canvas.style.height = viewport.height + 'px'
+      pdfPages.appendChild(canvas)
+      var ctx = canvas.getContext('2d')
+      await page.render({
+        canvasContext: ctx, viewport: viewport,
+        transform: device === 1 ? undefined : [device, 0, 0, device, 0, 0]
+      }).promise
+    }
+    pdfPage.textContent = '1 / ' + pdfDoc.numPages
+  }
+
+  async function rerender() {
+    if (!pdfDoc) return
+    await renderPages()
+  }
+
+  function initPdfPanel(item) {
+    pdfCurrent = item
+    pdfAlive = true
+    pdfZoom = null
+    pdfRotation = 0
+    pdfName.textContent = item.name
+    pdfPages.innerHTML = ''
+    pdfPage.textContent = ''
+    pdfZoomEl.textContent = '—'
+    pdfEl.classList.add('on')
+    showPdfNotice('正在装载 PDF…')
+  }
+
+  async function renderPdfBytes(bytes) {
+    var lib = await loadPdfLib()
+    if (!pdfAlive) return
+    var started = await startPdfWorker()
+    pdfWorker = started.worker
+    pdfWorkerUrl = started.url
+    var bridge = lib.PDFWorker.create({ port: pdfWorker })
+    pdfTask = lib.getDocument({
+      data: bytes, worker: bridge, BinaryDataFactory: makeBinaryFactory(),
+      cMapPacked: true, useWorkerFetch: false, enableXfa: false, stopAtErrors: true
+    })
+    var doc = await pdfTask.promise
+    if (!pdfAlive) { destroyPdf(); return }
+    pdfDoc = doc
+    showPdfNotice('')
+    await fitWidth()
+    await renderPages()
+  }
+
+  async function openPdf(item) {
+    initPdfPanel(item)
+    try {
+      var res = await fetch(rawUrl(item))
+      if (!res.ok) {
+        var e = await res.json().catch(function () { return {} })
+        throw new Error(e.error || ('读取失败 ' + res.status))
+      }
+      var bytes = new Uint8Array(await res.arrayBuffer())
+      await renderPdfBytes(bytes)
+    } catch (err) {
+      if (!pdfAlive) return
+      destroyPdf()
+      showPdfNotice('打开失败：' + (err && err.message ? err.message : err))
+    }
+  }
+
+  // Office 旁路：先由对端 officeKit 转成 PDF，再复用上面的 pdfjs 面板渲染；失败留在面板上给下载兜底。
+  async function openOffice(item) {
+    initPdfPanel(item)
+    try {
+      var res = await fetch('/fm/office-pdf?path=' + encodeURIComponent(item.path))
+      if (!res.ok) {
+        var e = await res.json().catch(function () { return {} })
+        throw new Error(e.error || ('转换失败 ' + res.status))
+      }
+      var bytes = new Uint8Array(await res.arrayBuffer())
+      await renderPdfBytes(bytes)
+    } catch (err) {
+      if (!pdfAlive) return
+      destroyPdf()
+      showPdfNotice('无法预览 Office：' + (err && err.message ? err.message : err))
+    }
+  }
+
+  function destroyPdf() {
+    if (pdfTask) { try { pdfTask.destroy() } catch (e) {} pdfTask = null }
+    if (pdfWorker) { try { pdfWorker.terminate() } catch (e) {} pdfWorker = null }
+    if (pdfWorkerUrl) { URL.revokeObjectURL(pdfWorkerUrl); pdfWorkerUrl = null }
+    pdfPages.innerHTML = ''
+  }
+
+  function closePdf() {
+    pdfAlive = false
+    pdfEl.classList.remove('on')
+    destroyPdf()
+    pdfDoc = null
+    pdfCurrent = null
+  }
+
+  function jumpPage(next) {
+    var total = pdfDoc ? pdfDoc.numPages : 1
+    next = Math.max(1, Math.min(total, next))
+    var c = pdfPages.children[next - 1]
+    if (c) c.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
+  document.getElementById('pdfBack').addEventListener('click', closePdf)
+  document.getElementById('pdfPrev').addEventListener('click', function () {
+    var m = /^(\d+)/.exec(pdfPage.textContent || '1'); jumpPage((m ? Number(m[1]) : 1) - 1)
+  })
+  document.getElementById('pdfNext').addEventListener('click', function () {
+    var m = /^(\d+)/.exec(pdfPage.textContent || '1'); jumpPage((m ? Number(m[1]) : 1) + 1)
+  })
+  document.getElementById('pdfOut').addEventListener('click', function () {
+    pdfZoom = Math.max(20, (pdfZoom || 100) - 10); pdfZoomEl.textContent = pdfZoom + '%'; rerender()
+  })
+  document.getElementById('pdfIn').addEventListener('click', function () {
+    pdfZoom = Math.min(400, (pdfZoom || 100) + 10); pdfZoomEl.textContent = pdfZoom + '%'; rerender()
+  })
+  document.getElementById('pdfFit').addEventListener('click', async function () { await fitWidth(); rerender() })
+  document.getElementById('pdfRotate').addEventListener('click', async function () {
+    pdfRotation = (pdfRotation + 90) % 360; await fitWidth(); rerender()
+  })
+  document.getElementById('pdfDown').addEventListener('click', function () { if (pdfCurrent) openRaw(pdfCurrent) })
+  pdfScroll.addEventListener('scroll', function () {
+    if (!pdfDoc || !pdfPages.children.length) return
+    var box = pdfScroll.getBoundingClientRect().top + 12
+    var cur = 1
+    for (var i = 0; i < pdfPages.children.length; i++) {
+      if (pdfPages.children[i].getBoundingClientRect().top <= box) cur = i + 1
+    }
+    pdfPage.textContent = cur + ' / ' + pdfDoc.numPages
+  })
+
+  loadRoots().then(function () { load(home || '/') })
+})()
+</script>
+</body>
+</html>
